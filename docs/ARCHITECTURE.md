@@ -1,0 +1,336 @@
+# dsh-systeminfo — 架构与接口契约
+
+> 本文件是团队成员之间的**唯一接口契约**。开始编码前必须先读本文件。
+> 修改契约只能由 Lead 进行；实现方如认为契约需要调整，先给 Lead 发消息说明理由，不要自行改动
+> 其他成员的接口。
+
+## 1. 目标
+
+一个 DeepSeek Harness（DSH）插件 `dsh-systeminfo`，展示当前系统的关键信息：
+
+1. **系统负载**：整体 CPU + 每核 CPU 使用率、load average、内存、GPU、登录用户；
+2. **活跃进程**：默认按 CPU 排序，也可按内存 / 能耗排序；
+3. **能耗**：系统功率（电池/电源）按进程能耗排序；
+4. **磁盘占用**。
+
+同时提供两种访问方式：
+
+- **网页仪表盘**：`http://127.0.0.1:<web-port>/systeminfo/`，可直接用浏览器打开；
+- **DSH Host 服务** `ctx.systemInfo`：其他插件 `inject: ['systemInfo']` 后直接调用。
+
+外加 **GUI 内入口**：左侧栏底部图标 → 弹层内嵌同一个仪表盘（iframe），并带“在浏览器打开”。
+
+## 2. 目录结构与写作用域（严格分区，避免并发冲突）
+
+```
+dsh-systeminfo/
+├── package.json              # Lead
+├── cordis.patch.yml          # Lead
+├── scripts/build.mjs         # Lead
+├── docs/ARCHITECTURE.md      # Lead
+├── src/host/**               # host-metrics（采集器 + 服务 + HTTP + 插件入口）
+│   ├── index.js              #   插件入口：export name / inject / apply
+│   ├── collectors.js         #   采集器聚合与缓存（平台分发）
+│   ├── platform/macos.js     #   macOS 采集实现
+│   ├── platform/linux.js     #   Linux 采集实现
+│   ├── platform/generic.js   #   通用兜底（os/ps/df）
+│   ├── service.js            #   SystemInfo 服务实现
+│   └── http.js               #   Web 路由（JSON API + 静态页面）
+├── src/web/**                # dashboard-ui（纯静态、零依赖、零构建）
+│   ├── dashboard.html
+│   ├── dashboard.css
+│   └── dashboard.js
+├── src/client.js             # client-ui（手写 ModuleLoader bundle，GUI 内入口）
+├── test/**                   # verifier（node --test 脚本）
+└── lib/**                    # 构建产物（scripts/build.mjs 生成，勿手改）
+```
+
+构建（`node scripts/build.mjs`）把 `src/host/*` 平铺复制到 `lib/`，`src/client.js` 复制为
+`lib/client.js`，`src/web/` 复制为 `lib/web/`。因此：
+
+- `package.json` 的 `main` = `lib/index.js`（= `src/host/index.js`）；
+- `exports["./client"]` = `lib/client.js`；
+- 插件运行时通过 `import.meta.url` 定位包目录，静态资源目录为 `<包根>/lib/web/`。
+
+**运行时禁止依赖任何第三方 npm 包**（host 侧只用 `node:*` 内置模块；client 侧只 `require('react')`）。
+
+## 3. Host 插件入口（`src/host/index.js`）
+
+```js
+export const name = 'dsh-systeminfo'
+// webServer 是可选依赖：没有它（headless/tui profile）插件只提供服务与采集，不注册 HTTP 路由。
+export const inject = []
+export function apply(ctx, config = {}) { /* ... */ }
+```
+
+要求：
+
+- 用 `ctx.provide('systemInfo', impl)` 注册服务，`apply` 返回/`ctx.effect` 的 disposer 负责清理
+  （定时器、路由）。参考 `ctx.effect(() => ctx.webServer.register(route))` 的写法；
+- HTTP 路由通过 `ctx.inject(['webServer'], (webCtx) => { webCtx.webServer.register({ kind: 'prefix', path: basePath, handler }) })`
+  **可选**注册，这样没有 webServer 的 profile 也能加载本插件；
+- 采集定时器必须 `.unref()`，插件卸载时清除；
+- `apply` 里不许阻塞：慢命令一律异步 + 缓存；
+- 配置项（全部可省略）：
+
+| 字段 | 默认 | 含义 |
+|---|---|---|
+| `basePath` | `/systeminfo` | 路由前缀（不要以 `/` 结尾） |
+| `refreshMs` | `2000` | **预留字段**：页面轮询节奏目前固定在 `dashboard.js`（snapshot/processes 2s、energy 5s、disks 10s），该值仅做校验，不注入页面 |
+| `sampleMs` | `1000` | CPU / 进程采样周期 |
+| `energySampleMs` | `5000` | 能耗采样周期 |
+| `maxProcesses` | `200` | 进程列表最多返回条数 |
+| `publicDashboard` | `true` | 页面/API 是否免浏览器登录鉴权（默认 true，仅监听 loopback 的服务器） |
+
+## 4. Host 服务 `ctx.systemInfo`
+
+其他插件用法：
+
+```js
+export const inject = ['systemInfo']
+export function apply(ctx) {
+  ctx.effect(() => {
+    const id = setInterval(async () => {
+      const snap = await ctx.systemInfo.snapshot({ processLimit: 10, processSort: 'cpu' })
+      console.log(snap.cpu.usagePercent, snap.memory.usedPercent)
+    }, 5000)
+    return () => clearInterval(id)
+  })
+}
+```
+
+服务对象接口（`service.js` 导出 `createSystemInfoService(ctx, options)`）：
+
+```ts
+interface SystemInfoService {
+  readonly version: 1
+  snapshot(opts?: { processLimit?: number; processSort?: 'cpu' | 'memory' | 'power' }): Promise<SystemSnapshot>
+  processes(opts?: { sort?: 'cpu' | 'memory' | 'power'; limit?: number }): Promise<ProcessRow[]>
+  energy(opts?: { limit?: number }): Promise<EnergySnapshot>
+  disks(): Promise<DiskRow[]>
+  cpu(): Promise<CpuSnapshot>
+  memory(): Promise<MemorySnapshot>
+  gpu(): Promise<GpuSnapshot>
+  users(): Promise<UserRow[]>
+  dispose(): void
+}
+```
+
+- 同一份数据 1 秒内复用缓存（in-flight 去重，避免并发重复采集）；
+- 所有 `Promise` 都不应因单个采集失败而 reject 整个 snapshot：失败字段填 `null` 并在
+  `snapshot.errors[]` 里记录 `{ source, message }`；`ok` 恒为 `true`（服务可用即 ok）。
+
+## 5. HTTP 接口（`src/host/http.js`）
+
+所有 JSON 响应：`content-type: application/json; charset=utf-8`、`cache-control: no-store`。
+只接受 `GET`/`HEAD`，其他方法 405 并带 `allow` 头。未知路径 404。查询参数非法时 400 JSON
+`{ ok: false, error: { code, message } }`。
+
+| 方法 | 路径 | 返回 |
+|---|---|---|
+| GET | `/systeminfo/` | 仪表盘 HTML（`src/web/dashboard.html`） |
+| GET | `/systeminfo/dashboard.css` | 样式 |
+| GET | `/systeminfo/dashboard.js` | 前端脚本 |
+| GET | `/systeminfo/api/snapshot?processLimit=20&processSort=cpu` | `SystemSnapshot` |
+| GET | `/systeminfo/api/processes?sort=cpu\|memory\|power&limit=50` | `{ ok, generatedAt, sort, limit, total, rows: ProcessRow[] }` |
+| GET | `/systeminfo/api/energy?limit=20` | `{ ok, generatedAt, ...EnergySnapshot }` |
+| GET | `/systeminfo/api/disks` | `{ ok, generatedAt, disks: DiskRow[] }` |
+| GET | `/systeminfo/api/cpu` | `{ ok, generatedAt, ...CpuSnapshot }` |
+| GET | `/systeminfo/api/memory` | `{ ok, generatedAt, ...MemorySnapshot }` |
+| GET | `/systeminfo/api/gpu` | `{ ok, generatedAt, ...GpuSnapshot }` |
+| GET | `/systeminfo/api/users` | `{ ok, generatedAt, users: UserRow[] }` |
+| GET | `/systeminfo/api/health` | `{ ok, name, version, pid, uptimeSec, platform, generatedAt }` |
+| POST | `/systeminfo/api/open` | 用系统默认浏览器打开仪表盘：`{ ok, url, opened, throttled? }`。仅允许 loopback 对端 + loopback Host，目标固定为请求自身 origin；1.2s 冷却；非 loopback / 非法 Host → 403/400，启动失败 → 500 `open-failed`。这是路由唯一的非 GET/HEAD 例外（Web GUI 跑在 Electron 里，`window.open` 会被主进程拦截） |
+| POST | `/systeminfo/api/kill` | 结束进程（进程表最后一列「操作 / STOP」）：body `{ pid }`，额外要求请求头 `x-dsh-systeminfo-action: kill` 与 `content-type: application/json`。成功 `{ ok, pid, signal: 'SIGTERM'\|'SIGKILL', exited }`（SIGTERM 后 2s 未退出则升级 SIGKILL）；`400 invalid-pid/invalid-json/missing-action/unsupported-media-type`、`403 forbidden/protected-process/not-permitted`（PID 1、宿主自身及其祖先一律拒绝）、`404 process-not-found`、`500 kill-failed`。与 `api/open` 一样仅限 loopback 对端 + loopback Host，并拒绝 `sec-fetch-site: cross-site/same-site` 与非 loopback `Origin` |
+
+页面侧约定：HTML 里所有 API 相对路径都从 `location.pathname` 推导或以 `/systeminfo/api/...`
+绝对路径请求；支持 `?embed=1`（去掉页面外边距/头部大标题，适配 iframe）与
+`?theme=dark|light`（默认跟随 `prefers-color-scheme`）。页面**不得引用任何外部 CDN / 字体**。
+「在浏览器打开」按钮在普通浏览器用原生新标签；Electron UA 下改为 `POST api/open` 由宿主拉起
+系统浏览器，路由不可用时回退 `window.open`。
+
+## 6. 数据模型（所有字节字段为 number；时间 ISO 字符串）
+
+> 百分比约定：`cpu.userPercent/systemPercent/idlePercent/nicePercent`、`memory.usedPercent`、
+> `gpu.utilizationPercent`、`disk.usedPercent` 等占比字段为 0–100（保留 1 位小数）。
+> 例外：`ProcessRow.cpuPercent` 是进程 CPU 占用率，多线程进程可 **>100**（如 170.1）；
+> `cpu.loadPercent = loadAvg[0]/cpuCount*100` 在过载时也可 **>100**，两者按原值输出、不做钳制。
+
+```ts
+interface SystemSnapshot {
+  ok: true
+  generatedAt: string
+  durationMs: number
+  host: {
+    hostname: string; platform: string; release: string; arch: string
+    model: string | null             // 友好机型名（macOS: SPHardwareDataType machine_name，如 "MacBook Pro"）
+    modelIdentifier: string | null   // 硬件标识（macOS: "Mac17,9"）
+    uptimeSec: number; bootTime: string | null
+    nodeVersion: string; cpuModel: string; cpuCount: number; physicalCpuCount: number | null
+  }
+  cpu: CpuSnapshot
+  memory: MemorySnapshot
+  gpu: GpuSnapshot
+  energy: EnergySnapshot          // 不含 processes 字段时为缩略版
+  processes: ProcessRow[]         // 按 processSort 排序的 top-N
+  processSummary: { total: number; running: number; sleeping: number; threads: number }
+  users: UserRow[]
+  disks: DiskRow[]
+  errors: Array<{ source: string; message: string }>
+}
+
+interface CpuSnapshot {
+  usagePercent: number; userPercent: number; systemPercent: number; idlePercent: number
+  nicePercent: number
+  loadAvg: [number, number, number]
+  loadPercent: number                       // loadAvg[0] / cpuCount * 100
+  perCore: Array<{
+    index: number; usagePercent: number; userPercent: number; systemPercent: number
+    idlePercent: number; nicePercent: number
+  }>
+  temperatureC: number | null               // 拿不到就 null
+  source: string                            // 'os.cpus' | 'procfs' | ...
+}
+
+interface MemorySnapshot {
+  totalBytes: number; usedBytes: number; freeBytes: number; availableBytes: number
+  usedPercent: number
+  wiredBytes: number | null; activeBytes: number | null; inactiveBytes: number | null
+  compressedBytes: number | null; cachedBytes: number | null
+  swapTotalBytes: number | null; swapUsedBytes: number | null; swapFreeBytes: number | null
+  pressurePercent: number | null
+  source: string
+}
+
+interface GpuSnapshot {
+  available: boolean
+  utilizationPercent: number | null          // 多 GPU 取最大
+  devices: Array<{
+    name: string; coreCount: number | null
+    utilizationPercent: number | null
+    rendererUtilizationPercent: number | null
+    tilerUtilizationPercent: number | null
+    memoryUsedBytes: number | null             // 显存/统一内存占用
+    memoryAllocatedBytes: number | null
+    memoryTotalBytes: number | null
+    temperatureC: number | null
+    source: string
+  }>
+  displays: Array<{ name: string; resolution: string | null; refreshHz: number | null }>
+}
+
+interface EnergySnapshot {
+  available: boolean
+  powerSource: 'AC' | 'Battery' | 'UPS' | 'Unknown'
+  batteryPercent: number | null
+  charging: boolean | null
+  timeRemainingMin: number | null
+  batteryWatts: number | null                // 电池功率（W），放电方向取正
+  systemPowerWatts: number | null            // 电源/整机输入功率（W）
+  systemLoadWatts: number | null             // SoC/系统负载功率（W）
+  thermalPressure: 'nominal' | 'fair' | 'serious' | 'critical' | null
+  processes: ProcessRow[]                    // 按 powerImpact 降序
+  source: string
+}
+
+interface ProcessRow {
+  pid: number; ppid: number | null; user: string; command: string; name: string
+  cpuPercent: number; memoryPercent: number; rssBytes: number; vsizeBytes: number | null
+  powerImpact: number | null                 // macOS: top 的 POWER 列（0–100+ 的能耗影响值）
+  threads: number | null; state: string | null; elapsed: string | null
+}
+
+interface UserRow {
+  name: string; terminal: string; loginTime: string | null
+  idle: string | null; host: string | null
+}
+
+interface DiskRow {
+  mount: string; device: string; filesystem: string
+  totalBytes: number; usedBytes: number; freeBytes: number; usedPercent: number
+  removable: boolean; internal: boolean | null
+}
+```
+
+`processes` 的排序口径：
+
+- `cpu`：`cpuPercent` 降序；
+- `memory`：`rssBytes` 降序；
+- `power`：`powerImpact` 降序（无该数据时退化为 `cpuPercent`）。
+
+## 7. macOS 数据源（本机验证过，host-metrics 可直接用；必须有超时/失败兜底）
+
+- CPU 每核：`node:os` 的 `os.cpus()` 两次采样求差值（本机 15 核可用）；load：`os.loadavg()`；
+- 系统 CPU 汇总：`top -l 1 -n 0 -F` 的 `CPU usage:` 行（可选，或由每核差值汇总）；
+- 内存：`os.totalmem()` + `vm_stat`（wired/active/inactive/compressed）+ `sysctl -n vm.swapusage`；
+- GPU：`ioreg -r -d 1 -w 0 -c IOAccelerator` 的 `PerformanceStatistics`
+  （`Device Utilization %`、`Renderer Utilization %`、`Tiler Utilization %`、
+  `Alloc system memory`、`In use system memory`）；GPU 名称/核数/显示器：
+  `system_profiler SPDisplaysDataType -json`（慢，缓存 60s）；
+- 进程：`ps -Ao pid,ppid,user,%cpu,%mem,rss,vsz,etime,state,comm`（快，缓存 ~1.5s）；
+- 能耗/功率：`pmset -g batt`；`ioreg -rn AppleSmartBattery` 的 `PowerTelemetryData`
+  （`SystemPowerIn` mW、`SystemLoad` mW、`BatteryPower` mW、`SystemVoltageIn` mV）；
+- 每进程能耗：`top -l 2 -n 40 -o power -stats pid,command,power,cpu,mem,user[,th]`（两次采样才得到非零 POWER；
+  **实测 2.1–4.5s**，因此该命令超时放宽到 8s 并缓存 5s）。`#TH` 列可能因 `-stats` 不被支持而缺失：
+  解析器必须同时支持「带 #TH」与「不带 #TH」两种列布局，且**超时不得永久降级**到不带 #TH 的布局
+  （超时下次重试带 #TH；只有明确的字段不支持才降级）；
+- 磁盘：`df -k -P`（解析 mount/device/总量/已用/可用）+ `mount`（提供文件系统类型）。
+  必须过滤伪/辅助挂载：`devfs`、`autofs`、`map`、零大小 `map auto_home`，以及 APFS 辅助卷
+  `/System/Volumes/{VM,Preboot,Update,xarts,iSCPreboot,Hardware,Data/home}`；保留 `/`、
+  `/System/Volumes/Data`（APFS 真实数据卷）与所有 `/Volumes/*`。`DiskRow.filesystem` 填文件系统
+  类型（`apfs`/`hfs`/`exfat`…，由 `mount` 按挂载点关联），而不是设备路径；
+- 慢探测（`system_profiler SPHardwareDataType SPDisplaysDataType -json`）：15s 超时、成功缓存 60s、
+  失败缓存 10s，后台 stale-while-revalidate，绝不能阻塞首个 snapshot；
+- 用户：`who -u`（解析 name/tty/login time/idle）。
+
+每条命令都必须：设置超时（常规 1.5–3s；`top -l 2`、`system_profiler` 等天然慢命令见上面各自的放宽值）、
+失败不抛到 snapshot、输出上限（避免超大输出）、
+`maxBuffer` 足够。不要用 `sudo`。采集失败必须进入 `snapshot.errors[]`（不能静默吞掉），
+并且失败结果不得按成功缓存整个 TTL。
+
+Linux 兜底：`/proc/stat`、`/proc/meminfo`、`/proc/[pid]/stat`、`ps`、`nvidia-smi`（可选）、
+`/sys/class/powercap/**/energy_uj`（可选）、`df -k -P`、`who`。拿不到的字段置 `null`。
+
+## 8. Client（GUI）bundle 契约
+
+`src/client.js` 是**手写**的 ModuleLoader bundle，格式必须与已安装插件一致：
+
+```js
+window.__ModuleLoader__.load({
+  id: 'dsh-systeminfo',
+  factory: (require) => {
+    var module = { exports: {} }
+    var exports = module.exports
+    const React = require('react')
+    // ... exports.apply / exports.inject ...
+    return module.exports
+  },
+})
+```
+
+- 只允许 `require('react')`（必要时 `react-dom`、`react/jsx-runtime`），不得 import 其他包；
+- 导出 `inject = ['slots']`（可选再含 `'theme'`），`apply(ctx)` 中用
+  `ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({ name, id: 'systeminfo', order: 90, label: '系统信息' }, IconButton))`；
+- 图标按钮点击后打开**自管理的 fixed 弹层**（`ReactDOM.createPortal` 到 `document.body`），
+  弹层内是 `<iframe src="/systeminfo/?embed=1&theme=dark|light">`，头部有“在浏览器打开”
+  （`window.open('/systeminfo/', '_blank')`）、刷新、关闭按钮；ESC 与点击遮罩关闭；
+  焦点管理、`aria` 属性、`prefers-reduced-motion` 都要照顾；
+- 主题：读取 `document.documentElement` 的 `data-theme` / `class` 或 `matchMedia('(prefers-color-scheme: dark)')`，
+  传给 iframe 的 `theme` 参数；
+- 弹层 CSS 用注入 `<style>` 的方式，类名统一 `dsh-sysinfo-` 前缀，z-index 高于普通界面
+  （参考已安装插件用 2147483000 级别）；
+- 清理必须通过 `ctx.effect(...)` 注册（卸载时移除样式与全局监听）；`apply` 的返回值不是 Cordis 的清理契约，可为 `undefined`；
+- 不允许 `eval`、动态远程加载。
+
+## 9. 验收标准
+
+1. `node scripts/build.mjs` 成功，`lib/` 产物齐全；
+2. `node --test test/` 全绿（采集器单测 + HTTP 端到端测试用 mock webServer）；
+3. 安装进 desktop profile 后：
+   - `curl http://127.0.0.1:<port>/systeminfo/api/health` 返回 200；
+   - `curl .../systeminfo/api/snapshot` 数据字段完整、数值合理；
+   - `curl .../systeminfo/` 返回 HTML；
+   - 浏览器打开页面可正常渲染并自动刷新（headless Chrome 截图人工核对）；
+   - GUI 左侧栏底部出现按钮，点击弹层内嵌页面正常；
+4. 另一个“消费者插件”写法在 README 中给出，并实际验证 `ctx.systemInfo.snapshot()` 可调用；
+5. `README.md` / `README.zh.md` 含安装、配置、接口、服务调用示例。

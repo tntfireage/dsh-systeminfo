@@ -1,0 +1,13 @@
+# dsh-systeminfo 组合包层：把本插件插入 profile 的 Loader 条目。
+# 行名按包名引用，浏览器半由 package.json 的 dsh.client manifest 声明（platform: web）。
+- insert:
+    - id: dsh-systeminfo
+      name: dsh-systeminfo
+      # 全部配置项均可省略，以下是默认值，需要时取消注释覆盖：
+      # config:
+      #   basePath: /systeminfo
+      #   refreshMs: 2000
+      #   sampleMs: 1000
+      #   energySampleMs: 5000
+      #   maxProcesses: 200
+      #   publicDashboard: true

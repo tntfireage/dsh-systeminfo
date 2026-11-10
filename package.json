@@ -1,0 +1,53 @@
+{
+  "name": "dsh-systeminfo",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness plugin: live system dashboard (CPU per core, memory, GPU, processes, energy, disks) with a browser dashboard, a GUI entry, and a host service other plugins can consume.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "default": "./lib/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "docs",
+    "README.md",
+    "README.zh.md"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "system-monitor",
+    "dashboard",
+    "cpu",
+    "memory",
+    "gpu",
+    "processes",
+    "energy",
+    "disk"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": []
+    }
+  },
+  "license": "MIT"
+}

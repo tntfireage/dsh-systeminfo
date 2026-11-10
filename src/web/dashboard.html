@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark light" />
+<meta name="theme-color" content="#080b11" id="themeColorMeta" />
+<meta name="description" content="dsh-systeminfo 实时系统仪表盘：CPU 每核占用、内存、GPU、能耗、进程与磁盘。" />
+<title>系统信息 · dsh-systeminfo</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e1420'/%3E%3Cpath d='M5 16h4.5l2.2-6.5 4.1 13 3.2-8.5 2 4h6' fill='none' stroke='%232dd4bf' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="dashboard.css" />
+<script>
+/* 主题与嵌入模式引导：在首屏绘制前解析，避免闪烁（无外部依赖）。 */
+(function () {
+  var root = document.documentElement;
+  try {
+    var query = new URLSearchParams(location.search);
+    var embed = query.get('embed');
+    if (embed === '1' || embed === 'true' || embed === '') root.classList.add('embed');
+
+    var stored = null;
+    try { stored = window.sessionStorage.getItem('dsh-systeminfo.theme'); } catch (e) { /* 隐私模式 */ }
+    var theme = query.get('theme');
+    if (theme !== 'light' && theme !== 'dark') theme = (stored === 'light' || stored === 'dark') ? stored : null;
+
+    if (theme) {
+      root.setAttribute('data-theme', theme);
+      root.setAttribute('data-theme-source', 'manual');
+    } else {
+      var prefersDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      root.setAttribute('data-theme', prefersDark ? 'dark' : 'light');
+      root.setAttribute('data-theme-source', 'system');
+    }
+  } catch (e) {
+    root.setAttribute('data-theme', 'dark');
+  }
+})();
+</script>
+</head>
+<body>
+<svg class="svg-defs" width="0" height="0" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" />
+      <stop offset="1" />
+    </linearGradient>
+  </defs>
+</svg>
+
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="boot-line" id="bootLine" aria-hidden="true"></div>
+
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2.5 12h4l2.2-6 4 13 3.1-8.4 2 3.9H21.5" />
+        </svg>
+      </span>
+      <div class="brand-text">
+        <div class="brand-title">
+          <h1 class="host-name" id="hostName">—</h1>
+          <span class="live" id="liveChip">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span id="liveText">连接中…</span>
+          </span>
+        </div>
+        <p class="brand-sub">
+          <span id="hostMeta">—</span>
+          <span class="sep" aria-hidden="true">·</span>
+          <span>已运行 <b id="uptime">—</b></span>
+          <span class="sep" aria-hidden="true">·</span>
+          <span>最后刷新 <b id="refreshedAt">—</b></span>
+          <span class="latency" id="latency"></span>
+        </p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <button class="btn" id="refreshBtn" type="button" title="立即刷新（快捷键 R）" aria-label="刷新数据">
+        <svg class="btn-icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20.5 12a8.5 8.5 0 1 1-2.5-6.02" />
+          <path d="M20.5 3.5V9H15" />
+        </svg>
+        <span>刷新</span>
+      </button>
+      <button class="btn btn-icon theme-toggle" id="themeBtn" type="button" aria-label="切换为浅色主题" aria-pressed="false" title="切换主题">
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4.2" />
+          <path d="M12 2.5v2.2M12 19.3v2.2M4.2 4.2l1.6 1.6M18.2 18.2l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.2 19.8l1.6-1.6M18.2 5.8l1.6-1.6" />
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20.6 13.1A8.6 8.6 0 1 1 10.9 3.4a6.8 6.8 0 0 0 9.7 9.7z" />
+        </svg>
+      </button>
+      <a class="btn btn-primary open-browser" id="openBrowser" href="./" target="_blank" rel="noopener noreferrer" aria-label="在浏览器打开仪表盘">
+        <svg class="btn-icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M14.5 3.5h6v6" />
+          <path d="M20.5 3.5 11 13" />
+          <path d="M19 14.5v4.6a2 2 0 0 1-2 2H5.4a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2H10" />
+        </svg>
+        <span>在浏览器打开</span>
+      </a>
+    </div>
+  </header>
+
+  <div class="banner" id="banner" role="alert" hidden>
+    <svg class="banner-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 3.5 21 20H3L12 3.5z" />
+      <path d="M12 9.5v4.6M12 17.2v.01" />
+    </svg>
+    <div class="banner-copy">
+      <strong id="bannerTitle">数据刷新失败</strong>
+      <span id="bannerDetail">正在重试…</span>
+    </div>
+    <button class="btn btn-sm" id="bannerRetry" type="button">重试</button>
+    <button class="banner-close" id="bannerClose" type="button" aria-label="关闭提示">×</button>
+  </div>
+
+  <main id="main">
+    <section class="stats" id="statsRegion" aria-live="polite" aria-atomic="false" aria-busy="true" aria-label="系统概览">
+      <!-- ------------------------------ CPU ------------------------------ -->
+      <article class="card card-cpu" aria-labelledby="cpuTitle">
+        <header class="card-head">
+          <h2 class="card-title" id="cpuTitle">CPU</h2>
+          <span class="tag" id="cpuSourceTag" title="数据来源">—</span>
+        </header>
+
+        <div class="cpu-top">
+          <div class="gauge" id="cpuGauge" role="img" aria-label="CPU 总体占用">
+            <svg class="gauge-svg" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+              <circle class="gauge-track" cx="60" cy="60" r="52" pathLength="100" />
+              <circle class="gauge-fill" id="cpuRing" cx="60" cy="60" r="52" pathLength="100" stroke="url(#gaugeGrad)" />
+            </svg>
+            <div class="gauge-center">
+              <span class="gauge-value" id="cpuPct">—</span>
+              <span class="gauge-caption">总体占用</span>
+            </div>
+          </div>
+
+          <dl class="kv cpu-kv">
+            <div class="kv-item"><dt>用户</dt><dd id="cpuUser">—</dd></div>
+            <div class="kv-item"><dt>系统</dt><dd id="cpuSys">—</dd></div>
+            <div class="kv-item"><dt>空闲</dt><dd id="cpuIdle">—</dd></div>
+            <div class="kv-item"><dt>温度</dt><dd id="cpuTemp">—</dd></div>
+          </dl>
+        </div>
+
+        <div class="load-block">
+          <div class="load-chips" role="list" aria-label="系统负载平均值">
+            <span class="chip" role="listitem"><span class="chip-key">1 分钟</span><b id="load1">—</b></span>
+            <span class="chip" role="listitem"><span class="chip-key">5 分钟</span><b id="load5">—</b></span>
+            <span class="chip" role="listitem"><span class="chip-key">15 分钟</span><b id="load15">—</b></span>
+          </div>
+          <div class="meter">
+            <div class="bar" aria-hidden="true"><i id="loadBar" class="bar-fill"></i></div>
+            <span class="meter-val" id="loadPercent">—</span>
+          </div>
+        </div>
+
+        <div class="sub-head">
+          <h3 class="sub-title">每核占用</h3>
+          <span class="muted" id="coreCount">—</span>
+        </div>
+        <div class="cores" id="cores" role="list" aria-label="每个 CPU 核心的使用率"></div>
+      </article>
+
+      <!-- ----------------------------- 内存 ------------------------------ -->
+      <article class="card card-mem" aria-labelledby="memTitle">
+        <header class="card-head">
+          <h2 class="card-title" id="memTitle">内存</h2>
+          <span class="card-tools">
+            <span class="chip chip-quiet" id="memPressureChip" hidden>压力 —</span>
+            <span class="tag" id="memSourceTag" title="数据来源">—</span>
+          </span>
+        </header>
+
+        <div class="mem-figure">
+          <span class="big" id="memUsed">—</span>
+          <span class="big-sub">/ <span id="memTotal">—</span></span>
+          <span class="badge" id="memPct">—</span>
+        </div>
+
+        <div class="stack-bar" id="memStack" role="img" aria-label="内存占用构成"></div>
+        <ul class="legend" id="memLegend"></ul>
+
+        <dl class="mem-kv">
+          <div class="kv-item"><dt>可用内存</dt><dd id="memAvailable">—</dd></div>
+          <div class="kv-item"><dt>非活跃</dt><dd id="memInactive">—</dd></div>
+        </dl>
+
+        <div class="swap-block">
+          <div class="swap-head">
+            <span class="sub-title">交换空间</span>
+            <span class="mono" id="swapText">—</span>
+          </div>
+          <div class="bar bar-sm" aria-hidden="true"><i id="swapBar" class="bar-fill"></i></div>
+        </div>
+      </article>
+
+      <!-- ------------------------------ GPU ------------------------------ -->
+      <article class="card card-gpu" aria-labelledby="gpuTitle">
+        <header class="card-head">
+          <h2 class="card-title" id="gpuTitle">GPU</h2>
+          <span class="tag" id="gpuSourceTag" title="数据来源">—</span>
+        </header>
+
+        <div class="gpu-top">
+          <div class="gauge gauge-sm" id="gpuGauge" role="img" aria-label="GPU 利用率">
+            <svg class="gauge-svg" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+              <circle class="gauge-track" cx="60" cy="60" r="52" pathLength="100" />
+              <circle class="gauge-fill" id="gpuRing" cx="60" cy="60" r="52" pathLength="100" stroke="url(#gaugeGrad)" />
+            </svg>
+            <div class="gauge-center">
+              <span class="gauge-value" id="gpuPct">—</span>
+              <span class="gauge-caption">利用率</span>
+            </div>
+          </div>
+
+          <dl class="kv">
+            <div class="kv-item"><dt>设备</dt><dd id="gpuName" title="">—</dd></div>
+            <div class="kv-item"><dt>统一内存</dt><dd id="gpuMem">—</dd></div>
+            <div class="kv-item"><dt>温度</dt><dd id="gpuTemp">—</dd></div>
+          </dl>
+        </div>
+
+        <div class="meter">
+          <div class="bar" aria-hidden="true"><i id="gpuMemBar" class="bar-fill"></i></div>
+          <span class="meter-val" id="gpuMemPct">—</span>
+        </div>
+
+        <div class="sub-head">
+          <h3 class="sub-title">显示器</h3>
+          <span class="muted" id="displayCount">—</span>
+        </div>
+        <ul class="displays" id="gpuDisplays"></ul>
+      </article>
+
+      <!-- ----------------------------- 能耗 ------------------------------ -->
+      <article class="card card-energy" aria-labelledby="energyCardTitle">
+        <header class="card-head">
+          <h2 class="card-title" id="energyCardTitle">能耗</h2>
+          <span class="tag" id="energySourceTag" title="数据来源">—</span>
+        </header>
+
+        <div class="energy-top">
+          <div class="watts">
+            <span class="watts-value" id="sysWatts">—</span>
+            <span class="watts-unit">W</span>
+            <span class="watts-caption">整机输入功率</span>
+          </div>
+          <div class="gauge gauge-sm battery" id="battGauge" role="img" aria-label="电池电量">
+            <svg class="gauge-svg" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+              <circle class="gauge-track" cx="60" cy="60" r="52" pathLength="100" />
+              <circle class="gauge-fill" id="battRing" cx="60" cy="60" r="52" pathLength="100" stroke="url(#gaugeGrad)" />
+            </svg>
+            <div class="gauge-center">
+              <span class="gauge-value" id="battPct">—</span>
+              <span class="gauge-caption" id="battState">电池</span>
+            </div>
+          </div>
+        </div>
+
+        <dl class="kv kv-2col">
+          <div class="kv-item"><dt>系统负载功率</dt><dd id="sysLoadWatts">—</dd></div>
+          <div class="kv-item"><dt>电池功率</dt><dd id="batteryWatts">—</dd></div>
+          <div class="kv-item"><dt>电源</dt><dd id="powerSource">—</dd></div>
+          <div class="kv-item"><dt>剩余时间</dt><dd id="timeRemaining">—</dd></div>
+          <div class="kv-item"><dt>充电状态</dt><dd id="chargeState">—</dd></div>
+          <div class="kv-item"><dt>热压力</dt><dd><span class="chip" id="thermalChip">—</span></dd></div>
+        </dl>
+      </article>
+
+      <!-- --------------------------- 登录用户 ---------------------------- -->
+      <article class="card card-users" aria-labelledby="usersTitle">
+        <header class="card-head">
+          <h2 class="card-title" id="usersTitle">登录用户</h2>
+          <span class="muted" id="userCount">—</span>
+        </header>
+        <ul class="users" id="usersList"></ul>
+        <p class="empty-hint" id="usersEmpty" hidden>当前没有登录会话</p>
+        <p class="card-foot">会话列表来自宿主 <code>who(1)</code> 采样</p>
+      </article>
+
+      <!-- --------------------------- 主机信息 ---------------------------- -->
+      <article class="card card-host" aria-labelledby="hostTitle">
+        <header class="card-head">
+          <h2 class="card-title" id="hostTitle">主机信息</h2>
+          <span class="tag" id="hostTag">—</span>
+        </header>
+        <dl class="facts">
+          <div class="fact"><dt>机型</dt><dd id="factModel">—</dd></div>
+          <div class="fact"><dt>CPU 型号</dt><dd id="factCpu">—</dd></div>
+          <div class="fact"><dt>核心</dt><dd id="factCores">—</dd></div>
+          <div class="fact"><dt>系统版本</dt><dd id="factRelease">—</dd></div>
+          <div class="fact"><dt>Node.js</dt><dd id="factNode">—</dd></div>
+          <div class="fact"><dt>启动时间</dt><dd id="factBoot">—</dd></div>
+        </dl>
+      </article>
+    </section>
+
+    <!-- ------------------------------ 进程 ------------------------------ -->
+    <section class="panel" id="procPanel" aria-labelledby="procTitle">
+      <header class="panel-head">
+        <div class="panel-heading">
+          <h2 class="panel-title" id="procTitle">进程</h2>
+          <span class="muted" id="procSummary">—</span>
+        </div>
+        <div class="panel-actions">
+          <div class="tabs" id="procTabs" role="tablist" aria-label="进程排序方式">
+            <button class="tab is-active" type="button" role="tab" id="tab-cpu" aria-selected="true" aria-controls="procTableWrap" tabindex="0" data-sort="cpu">按 CPU</button>
+            <button class="tab" type="button" role="tab" id="tab-memory" aria-selected="false" aria-controls="procTableWrap" tabindex="-1" data-sort="memory">按内存</button>
+            <button class="tab" type="button" role="tab" id="tab-power" aria-selected="false" aria-controls="procTableWrap" tabindex="-1" data-sort="power">按能耗</button>
+          </div>
+          <label class="control" for="procLimit">
+            <span class="control-label">显示</span>
+            <select class="select" id="procLimit" aria-label="进程显示条数">
+              <option value="20">20</option>
+              <option value="50" selected>50</option>
+              <option value="100">100</option>
+            </select>
+          </label>
+          <div class="search">
+            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" />
+              <path d="m16 16 4.5 4.5" />
+            </svg>
+            <input class="search-input" id="procSearch" type="search" placeholder="搜索进程 / PID / 用户" aria-label="搜索进程" autocomplete="off" spellcheck="false" />
+          </div>
+        </div>
+      </header>
+
+      <div class="table-wrap" id="procTableWrap" role="tabpanel" aria-labelledby="tab-cpu">
+        <table class="proc-table">
+          <caption class="sr-only">活跃进程列表，包含进程名、PID、用户、CPU、内存、能耗与操作</caption>
+          <thead>
+            <tr>
+              <th scope="col" class="col-name">进程</th>
+              <th scope="col" class="col-pid">PID</th>
+              <th scope="col" class="col-user">用户</th>
+              <th scope="col" class="col-cpu">CPU</th>
+              <th scope="col" class="col-mem">内存 (RSS)</th>
+              <th scope="col" class="col-power" title="能耗影响值（来自宿主 top 的 POWER 列，0–100+）">能耗</th>
+              <th scope="col" class="col-actions">操作</th>
+            </tr>
+          </thead>
+          <tbody id="procBody"></tbody>
+        </table>
+      </div>
+      <p class="empty-hint" id="procEmpty" hidden>没有匹配的进程</p>
+    </section>
+
+    <!-- ------------------------------ 能耗 ------------------------------ -->
+    <section class="panel" id="energyPanel" aria-labelledby="energyPanelTitle">
+      <header class="panel-head">
+        <div class="panel-heading">
+          <h2 class="panel-title" id="energyPanelTitle">能耗</h2>
+          <span class="muted" id="energySummary">—</span>
+        </div>
+        <span class="tag" id="energyPanelSource" title="数据来源">—</span>
+      </header>
+
+      <div class="stat-chips">
+        <div class="stat-chip">
+          <span class="stat-key">整机输入功率</span>
+          <span class="stat-val" id="enSystemPower">—</span>
+        </div>
+        <div class="stat-chip">
+          <span class="stat-key">系统负载功率</span>
+          <span class="stat-val" id="enSystemLoad">—</span>
+        </div>
+        <div class="stat-chip">
+          <span class="stat-key">电池功率</span>
+          <span class="stat-val" id="enBatteryPower">—</span>
+        </div>
+        <div class="stat-chip">
+          <span class="stat-key">电源</span>
+          <span class="stat-val" id="enPowerSource">—</span>
+        </div>
+        <div class="stat-chip">
+          <span class="stat-key">热压力</span>
+          <span class="stat-val"><span class="chip" id="enThermal">—</span></span>
+        </div>
+        <div class="stat-chip">
+          <span class="stat-key">电池电量</span>
+          <span class="stat-val" id="enBatteryLevel">—</span>
+        </div>
+      </div>
+
+      <div class="sub-head">
+        <h3 class="sub-title">进程能耗排行</h3>
+        <span class="muted" id="rankCount">—</span>
+      </div>
+      <ol class="rank-grid" id="energyRank"></ol>
+      <p class="empty-hint" id="energyEmpty" hidden>暂无进程级能耗数据</p>
+    </section>
+
+    <!-- ------------------------------ 磁盘 ------------------------------ -->
+    <section class="panel" id="disksPanel" aria-labelledby="disksTitle">
+      <header class="panel-head">
+        <div class="panel-heading">
+          <h2 class="panel-title" id="disksTitle">磁盘</h2>
+          <span class="muted" id="diskCount">—</span>
+        </div>
+      </header>
+      <div class="disks" id="disksGrid"></div>
+      <p class="empty-hint" id="disksEmpty" hidden>没有检测到磁盘卷</p>
+    </section>
+
+    <p class="sr-only" id="srStatus" role="status" aria-live="polite"></p>
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    <noscript><p class="empty-hint">本仪表盘需要启用 JavaScript 才能显示实时数据。</p></noscript>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-meta">
+      <span>dsh-systeminfo <b id="pluginVersion">—</b></span>
+      <span class="sep" aria-hidden="true">·</span>
+      <span>API 前缀 <code id="apiBase">—</code></span>
+      <span class="sep" aria-hidden="true">·</span>
+      <span>数据生成 <b id="generatedAt">—</b></span>
+    </div>
+    <div class="footer-hint" id="footerHint">
+      <span>每 2 秒自动刷新</span>
+      <span class="sep" aria-hidden="true">·</span>
+      <span>按 <kbd>R</kbd> 立即刷新</span>
+    </div>
+  </footer>
+</div>
+
+<script src="dashboard.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+# Example consumer plugin: reading `ctx.systemInfo`
+- insert:
+    - id: dsh-systeminfo-probe
+      name: dsh-systeminfo-probe
