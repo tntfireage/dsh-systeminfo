@@ -1,7 +1,7 @@
 {
   "name": "dsh-systeminfo",
   "version": "0.1.0",
-  "description": "DeepSeek Harness plugin: live system dashboard (CPU per core, memory, GPU, processes, energy, disks) with a browser dashboard, a GUI entry, and a host service other plugins can consume.",
+  "description": "DeepSeek Harness plugin: live system dashboard (per-core CPU, memory, GPU, processes, energy, disks) with a browser page, a GUI panel, and a host service other plugins can inject.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -16,6 +16,7 @@
   "files": [
     "lib",
     "cordis.patch.yml",
+    "screenshots.json",
     "docs",
     "README.md",
     "README.zh.md"
@@ -33,11 +34,22 @@
     "energy",
     "disk"
   ],
+  "author": "tntfireage",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tntfireage/dsh-systeminfo.git"
+  },
+  "homepage": "https://github.com/tntfireage/dsh-systeminfo#readme",
+  "bugs": {
+    "url": "https://github.com/tntfireage/dsh-systeminfo/issues"
+  },
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "prepublishOnly": "node scripts/build.mjs",
     "test": "node --test test/"
   },
   "dsh": {
@@ -49,5 +61,7 @@
       "inject": []
     }
   },
-  "license": "MIT"
+  "publishConfig": {
+    "access": "public"
+  }
 }

@@ -47,19 +47,29 @@ Embedded in the DSH GUI (sidebar footer "系统信息"):
 Requires DSH ≥ 0.2.0 and Node ≥ 20. macOS is the primary platform (Apple Silicon and Intel);
 Linux is a best-effort fallback; other platforms expose generic metrics only.
 
-### A. From the DSH GUI (recommended)
+### A. From GitHub (recommended)
+
+```sh
+dsh plugin --profile desktop add github:tntfireage/dsh-systeminfo
+```
+
+(replace `desktop` with your profile name; `dsh web` users usually use `web`.)
+The built `lib/` is committed, so the install is prebuilt — no build step is required.
+
+You can also use **Settings → Plugins → plugin list → Install plugin** with
+`https://github.com/tntfireage/dsh-systeminfo`.
+
+### B. From a local directory (development / offline)
 
 1. **Settings → Plugins → plugin list → Install plugin**;
 2. enter the local path `<path-to-dsh-systeminfo>` (or its `file:` spec);
 3. enable it and refresh the page — a "系统信息" icon appears at the sidebar foot.
 
-### B. CLI
+Or from the CLI:
 
 ```sh
 dsh plugin --profile desktop add <path-to-dsh-systeminfo>
 ```
-
-(replace `desktop` with your profile name; `dsh web` users usually use `web`.)
 
 ### C. Manual profile declaration
 
@@ -177,7 +187,8 @@ Layout and responsibilities: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 **Applying code changes**: run `node scripts/build.mjs`, then disable and re-enable the
 `dsh-systeminfo` bundle in **Settings → Plugins** (the host half reloads live without an app
 restart), and refresh the GUI page so the client bundle updates. Only the first install (new
-package resolution) needs an application restart.
+package resolution) needs an application restart. The committed `lib/` keeps GitHub installs
+prebuilt; after editing `src/`, rebuild and commit `lib/` as well.
 
 The "open in browser" button uses `POST /systeminfo/api/open`: the host process launches the
 OS browser (`open` / `xdg-open` / `start`) because the DSH GUI runs inside Electron, where the

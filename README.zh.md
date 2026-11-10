@@ -44,19 +44,29 @@ DSH GUI 内嵌（点击左侧栏底部「系统信息」）：
 
 要求：DSH ≥ 0.2.0，Node ≥ 20。macOS 为第一优先级平台（Apple Silicon / Intel 均可）；Linux 为尽力而为的兜底实现；其他平台只提供通用指标。
 
-### 方式 A：在 DSH GUI 里安装（推荐）
+### 方式 A：从 GitHub 安装（推荐）
+
+```sh
+dsh plugin --profile desktop add github:tntfireage/dsh-systeminfo
+```
+
+（把 `desktop` 换成你在用的 profile 名；`dsh web` 用户通常是 `web`。）
+仓库内已提交构建产物 `lib/`，安装后即可直接启用，无需再执行构建。
+
+也可以在 **设置 → 插件 → 插件列表 → 安装插件** 里填入
+`https://github.com/tntfireage/dsh-systeminfo`。
+
+### 方式 B：安装本地目录（开发/离线）
 
 1. 打开 **设置 → 插件 → 插件列表 → 安装插件**；
 2. 填入本地路径 `<path-to-dsh-systeminfo>`（或该目录打包后的 `file:` 路径）；
 3. 启用后刷新页面，左侧栏底部会出现「系统信息」图标。
 
-### 方式 B：命令行
+或命令行：
 
 ```sh
 dsh plugin --profile desktop add <path-to-dsh-systeminfo>
 ```
-
-（把 `desktop` 换成你在用的 profile 名；`dsh web` 用户通常是 `web`。）
 
 ### 方式 C：在 profile 里手工声明
 
@@ -194,7 +204,8 @@ node scripts/verify.mjs http://127.0.0.1:63405 --probe  # 含消费者示例路�
 
 **改完代码如何生效**：`node scripts/build.mjs` 之后，到「设置 → 插件」把 `dsh-systeminfo`
 **禁用再启用**一次（Host 半会即时重载，无需重启 DSH），然后刷新 GUI 页面（客户端 bundle 随之更新）。
-只有首次安装（新包解析）才需要重启应用。
+只有首次安装（新包解析）才需要重启应用。仓库中的 `lib/` 是提交好的构建产物，保证从 GitHub
+安装即可直接用；修改 `src/` 后记得重新 build 并提交 `lib/`。
 
 「在浏览器打开」的实现：Host 提供 `POST /systeminfo/api/open`，由 Host 进程调用系统浏览器启动器
 （macOS `open` / Linux `xdg-open` / Windows `start`），因为 DSH GUI 跑在 Electron 里，
