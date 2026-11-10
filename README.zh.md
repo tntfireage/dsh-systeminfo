@@ -1,5 +1,7 @@
 # dsh-systeminfo
 
+<img src="assets/icon-180.png" width="72" height="72" alt="dsh-systeminfo icon" align="right" />
+
 一个 DeepSeek Harness（DSH）插件：把当前机器的关键系统信息做成**实时仪表盘**——
 整体 / 每核 CPU、内存、GPU、登录用户、活跃进程、按进程能耗、磁盘占用。
 

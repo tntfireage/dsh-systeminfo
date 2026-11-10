@@ -1,5 +1,7 @@
 # dsh-systeminfo
 
+<img src="assets/icon-180.png" width="72" height="72" alt="dsh-systeminfo icon" align="right" />
+
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) plugin that turns
 the machine's vital signs into a live dashboard: overall / per-core CPU, memory, GPU,
 logged-in users, active processes, per-process energy and disk usage.
