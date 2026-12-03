@@ -37,7 +37,29 @@ jobs:
             Format-List
 
       - name: Unit and contract tests
-        run: node --test test/
+        shell: pwsh
+        run: |
+          node --test --test-reporter=tap test/ 2>&1 | Tee-Object -FilePath test-output.tap
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Report test failures
+        if: failure()
+        shell: pwsh
+        run: |
+          if (!(Test-Path test-output.tap)) {
+            Write-Output '::error::test-output.tap was not created'
+            exit 0
+          }
+          $lines = Get-Content -LiteralPath test-output.tap
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^not ok \d+ - (.*)$') {
+              $name = $Matches[1]
+              $end = [Math]::Min($i + 20, $lines.Count - 1)
+              $detail = ($lines[$i..$end] -join "`n")
+              $detail = $detail -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A'
+              Write-Output "::error title=$name::$detail"
+            }
+          }
 
       - name: Build shipped lib
         run: node scripts/build.mjs
