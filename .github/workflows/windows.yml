@@ -39,7 +39,7 @@ jobs:
       - name: Unit and contract tests
         shell: pwsh
         run: |
-          node --test --test-reporter=tap test/ 2>&1 | Tee-Object -FilePath test-output.tap
+          node scripts/test.mjs --test-reporter=tap 2>&1 | Tee-Object -FilePath test-output.tap
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Report test failures

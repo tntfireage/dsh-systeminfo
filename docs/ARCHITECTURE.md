@@ -350,7 +350,7 @@ window.__ModuleLoader__.load({
 ## 9. 验收标准
 
 1. `node scripts/build.mjs` 成功，`lib/` 产物齐全；
-2. `node --test test/` 全绿（采集器单测 + HTTP 端到端测试用 mock webServer）；
+2. `node scripts/test.mjs` 全绿（采集器单测 + HTTP 端到端测试用 mock webServer）；
 3. 安装进 desktop profile 后：
    - `curl http://127.0.0.1:<port>/systeminfo/api/health` 返回 200；
    - `curl .../systeminfo/api/snapshot` 数据字段完整、数值合理；

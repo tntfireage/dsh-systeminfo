@@ -179,7 +179,7 @@ stop PID 1, the DSH host itself, or any of its ancestors. The UI requires a seco
 
 ```sh
 node scripts/build.mjs                            # copy src into lib/ + static checks
-node --test test/                                 # unit, router, packaging and client-bundle tests
+node scripts/test.mjs                            # unit, router, packaging and client-bundle tests
 node scripts/windows-smoke.mjs                    # live Windows collectors smoke (skips elsewhere)
 node scripts/verify.mjs http://127.0.0.1:63405    # live e2e contract check
 node scripts/verify.mjs http://127.0.0.1:63405 --probe
@@ -224,7 +224,7 @@ A GitHub Actions workflow runs the full suite and a live collector smoke test on
 To reproduce the Windows-specific check locally on a Windows machine:
 
 ```sh
-node --test test/
+node scripts/test.mjs
 node scripts/build.mjs
 node scripts/windows-smoke.mjs
 ```

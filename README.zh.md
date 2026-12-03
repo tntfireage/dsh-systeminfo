@@ -214,7 +214,7 @@ PowerShell；脚本显式设置 UTF-8 输出，避免中文/日文 Windows 的 O
 
 ```sh
 node scripts/build.mjs           # 把 src/host + src/client.js + src/web 复制进 lib/（并做静态检查）
-node --test test/                # 单元 + 路由 + 打包契约测试
+node scripts/test.mjs            # 单元 + 路由 + 打包契约测试
 node scripts/windows-smoke.mjs   # Windows live 采集 smoke（其他平台自动跳过）
 node scripts/verify.mjs http://127.0.0.1:63405   # 已安装实例的 e2e 契约验证
 node scripts/verify.mjs http://127.0.0.1:63405 --probe  # 含消费者示例路由
@@ -241,7 +241,7 @@ GitHub Actions 在真实 `windows-latest` runner 上跑全量测试和 live 采�
 在 Windows 本机复现：
 
 ```sh
-node --test test/
+node scripts/test.mjs
 node scripts/build.mjs
 node scripts/windows-smoke.mjs
 ```

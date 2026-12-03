@@ -1,7 +1,7 @@
 /**
  * Shared helpers for the dsh-systeminfo test suite.
  *
- * Not a test file itself (`node --test test/` only picks up `*.test.mjs`).
+ * Not a test file itself (`node scripts/test.mjs` only picks up `*.test.mjs`).
  * Everything here is dependency-free: node built-ins only, matching the
  * plugin's own runtime constraint (docs/ARCHITECTURE.md §2).
  */

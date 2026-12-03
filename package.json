@@ -53,7 +53,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "prepublishOnly": "node scripts/build.mjs",
-    "test": "node --test test/"
+    "test": "node scripts/test.mjs"
   },
   "dsh": {
     "bundle": {

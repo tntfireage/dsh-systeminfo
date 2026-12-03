@@ -49,7 +49,7 @@ test('package.json declares the DSH bundle + web client manifest', () => {
   assert.equal(packageJson.dsh?.client?.platform, 'web')
   assert.ok(existsSync(path.join(ROOT, packageJson.dsh.bundle.patch)), 'dsh.bundle.patch exists')
   assert.equal(packageJson.scripts?.build, 'node scripts/build.mjs')
-  assert.equal(packageJson.scripts?.test, 'node --test test/')
+  assert.equal(packageJson.scripts?.test, 'node scripts/test.mjs')
   assert.ok(packageJson.engines?.node, 'engines.node is declared')
   for (const expected of ['lib', 'cordis.patch.yml', 'docs', 'README.md', 'README.zh.md']) {
     assert.ok(packageJson.files.includes(expected), `files[] includes ${expected}`)
