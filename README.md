@@ -22,11 +22,11 @@ works offline.
 
 - **CPU** — overall utilization gauge, user/system/idle/nice, 1/5/15 load average, per-core heat bars;
 - **Memory** — total/used, wired / active / compressed / cached / free stacked bar, swap, pressure;
-- **GPU** — Apple GPU utilization, renderer/tiler utilization, unified memory, attached displays;
-- **Energy** — wall/adapter input power, SoC load power, battery watts/percent/remaining, charging state;
+- **GPU** — utilization, memory, temperature and attached displays where the platform exposes them;
+- **Energy** — power source, battery watts/percent/remaining time, charging state, and system power draw where available;
 - **Users** — `who -u` sessions (terminal, login time, idle);
 - **Processes** — default sort by CPU, switchable to memory or energy; search, limit, usage bars;
-- **Energy ranking** — per-process energy impact (macOS `top` POWER column);
+- **Energy ranking** — per-process energy impact (measured `top` POWER on macOS; CPU-share estimate on Windows, flagged in the UI);
 - **Disks** — per-volume used/total/free with 85%/95% warning colors;
 - **Host facts** — model, CPU model, cores, OS, Node version, boot time, uptime.
 
@@ -46,8 +46,8 @@ Embedded in the DSH GUI (sidebar footer "系统信息"):
 
 ## Install
 
-Requires DSH ≥ 0.2.0 and Node ≥ 20. macOS is the primary platform (Apple Silicon and Intel);
-Linux is a best-effort fallback; other platforms expose generic metrics only.
+Requires DSH ≥ 0.2.0 and Node ≥ 20. macOS (Apple Silicon and Intel) and Windows 10/11 are
+first-class; Linux is a best-effort fallback; other platforms expose generic metrics only.
 
 ### A. From GitHub (recommended)
 
@@ -180,6 +180,7 @@ stop PID 1, the DSH host itself, or any of its ancestors. The UI requires a seco
 ```sh
 node scripts/build.mjs                            # copy src into lib/ + static checks
 node --test test/                                 # unit, router, packaging and client-bundle tests
+node scripts/windows-smoke.mjs                    # live Windows collectors smoke (skips elsewhere)
 node scripts/verify.mjs http://127.0.0.1:63405    # live e2e contract check
 node scripts/verify.mjs http://127.0.0.1:63405 --probe
 ```
@@ -192,17 +193,54 @@ restart), and refresh the GUI page so the client bundle updates. Only the first 
 package resolution) needs an application restart. The committed `lib/` keeps GitHub installs
 prebuilt; after editing `src/`, rebuild and commit `lib/` as well.
 
+## Platform support
+
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| CPU / memory / disks / users | `os.cpus`, `vm_stat`, `df`, `who` | `os.cpus` + CIM (`Win32_OperatingSystem`, `Win32_LogicalDisk`), `quser` | procfs/sysfs, `df`, `who` |
+| GPU | `ioreg IOAccelerator` + `system_profiler` | `Win32_VideoController` + optional `nvidia-smi` | optional `nvidia-smi` |
+| Battery / power | `pmset`, `AppleSmartBattery` | `Win32_Battery` + `root/wmi BatteryStatus` | sysfs |
+| Per-process energy | measured (`top` POWER) | **estimated** from CPU shares (`powerEstimated: true`) | not available (sort falls back to CPU) |
+| CPU/GPU temperature | needs root → `—` | not collected | not collected |
+
+On Windows the slow CIM facts come from one cached PowerShell query (5 s TTL, 10 s timeout);
+the process table comes from `Get-Process` with CPU derived from the cumulative CPU-time delta.
+Missing optional commands (`nvidia-smi`, `quser`) never fail a snapshot. The host never runs
+`sudo`/elevation, so fields that need administrator rights stay `null`.
+
 The "open in browser" button uses `POST /systeminfo/api/open`: the host process launches the
-OS browser (`open` / `xdg-open` / `start`) because the DSH GUI runs inside Electron, where the
+OS browser (`open` / `start` / `xdg-open`) because the DSH GUI runs inside Electron, where the
 renderer's `window.open` is intercepted by the main process. A normal browser keeps using a
 native new tab. The route accepts loopback peers and loopback Host headers only, always targets
 the request's own origin, and is rate-limited to one launch per 1.2 s.
 
+### Windows CI
+
+A GitHub Actions workflow runs the full suite and a live collector smoke test on a real
+`windows-latest` runner:
+
+<https://github.com/tntfireage/dsh-systeminfo/actions/workflows/windows.yml>
+
+To reproduce the Windows-specific check locally on a Windows machine:
+
+```sh
+node --test test/
+node scripts/build.mjs
+node scripts/windows-smoke.mjs
+```
+
+`windows-smoke.mjs` exercises the built collectors against the live machine (CIM, `Get-Process`
+CPU deltas, disks, users) and prints the collected data as JSON; it fails if a core source is
+empty or reports an error. On non-Windows hosts it prints `skipped` and exits 0.
+
 ## Known limitations
 
 - CPU/GPU temperature and thermal pressure need root (`powermetrics`) on macOS → shown as `—`;
-- per-process energy is macOS-only; on Linux the energy sort degrades to CPU;
+- per-process energy is measured on macOS; Windows shows a CPU-share **estimate**
+  (`powerEstimated: true`), and on Linux the energy sort degrades to CPU;
 - Apple Silicon unified memory has no "total VRAM", so the GPU card shows used/allocated only;
+- Windows has no load-average counter (`os.loadavg()` is `[0,0,0]`); the load meter shows measured
+  CPU utilization instead and `loadAvg` is `null`;
 - Linux support is best-effort (procfs/sysfs, optional `nvidia-smi`, `df`, `who`); missing fields are `null`.
 
 ## License

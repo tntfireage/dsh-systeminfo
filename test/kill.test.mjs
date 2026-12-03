@@ -55,7 +55,7 @@ function waitExit(child, timeoutMs = 4000) {
 
 test('kill route terminates a real child process with SIGTERM', async () => {
   await withServer(async (url) => {
-    const child = spawn('sleep', ['30'], { stdio: 'ignore' })
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
     await new Promise(resolve => child.once('spawn', resolve))
     const exit = waitExit(child)
     try {

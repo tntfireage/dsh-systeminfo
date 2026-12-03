@@ -685,7 +685,10 @@
     setText(dom.loadPercent, pct(loadPercent));
     setBar(dom.loadBar, loadPercent, 70, 100);
     if (dom.loadPercent) {
-      dom.loadPercent.title = 'load 1 分钟 / 逻辑核心数 × 100%';
+      var win32 = String((state.snapshot && state.snapshot.host && state.snapshot.host.platform) || '').toLowerCase() === 'win32';
+      dom.loadPercent.title = win32
+        ? 'Windows 没有 load average；此处显示 CPU 总体占用'
+        : 'load 1 分钟 / 逻辑核心数 × 100%';
     }
 
     var perCore = Array.isArray(cpu.perCore) ? cpu.perCore.filter(function (core) {
@@ -1303,6 +1306,9 @@
     }).sort(function (a, b) {
       return b.powerImpact - a.powerImpact;
     }).slice(0, 10);
+    var estimated = ranked.some(function (row) {
+      return row.powerEstimated === true;
+    });
 
     var max = 0;
     ranked.forEach(function (row) {
@@ -1325,11 +1331,12 @@
 
     var summaryParts = [];
     if (processes.length) summaryParts.push(processes.length + ' 个进程有能耗样本');
+    if (estimated) summaryParts.push('按 CPU 占用估算');
     if (data.powerSource) summaryParts.push(POWER_SOURCE_LABELS[data.powerSource] || '未知电源');
-    if (data.available === false) summaryParts.push('能耗采集不可用');
+    if (data.available === false && !processes.length) summaryParts.push('能耗采集不可用');
     setText(dom.energySummary, summaryParts.length ? summaryParts.join(' · ') : '—');
 
-    setText(dom.rankCount, ranked.length ? '前 ' + ranked.length + ' 名 · 能耗影响值' : '—');
+    setText(dom.rankCount, ranked.length ? '前 ' + ranked.length + ' 名 · ' + (estimated ? '能耗影响估值' : '能耗影响值') : '—');
     if (dom.energyEmpty) dom.energyEmpty.hidden = ranked.length !== 0;
 
     reconcile(dom.energyRank, ranked, function (row, index) {
@@ -1367,7 +1374,8 @@
     if (typeof row.command === 'string' && row.command !== name) node.__name.title = row.command;
     node.__fill.style.width = max > 0 ? clamp((row.powerImpact / max) * 100, 0, 100).toFixed(2) + '%' : '0%';
     node.__value.textContent = row.powerImpact.toFixed(1);
-    node.title = name + ' · 能耗影响 ' + row.powerImpact.toFixed(1) + ' · CPU ' + pct(row.cpuPercent);
+    node.title = name + ' · ' + (row.powerEstimated === true ? '能耗影响（估算）' : '能耗影响') + ' ' +
+      row.powerImpact.toFixed(1) + ' · CPU ' + pct(row.cpuPercent);
   }
 
   function renderDisks(disks) {

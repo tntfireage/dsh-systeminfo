@@ -137,8 +137,8 @@ export function validateSnapshot(snapshot, options = {}) {
     for (const key of ['usagePercent', 'userPercent', 'systemPercent', 'idlePercent', 'nicePercent']) {
       if (!isPercent(cpu[key])) errors.push(`cpu.${key}: expected 0..100, got ${String(cpu[key])}`)
     }
-    if (!Array.isArray(cpu.loadAvg) || cpu.loadAvg.length !== 3 || !cpu.loadAvg.every(isNumber)) {
-      errors.push('cpu.loadAvg: expected [number, number, number]')
+    if (cpu.loadAvg !== null && (!Array.isArray(cpu.loadAvg) || cpu.loadAvg.length !== 3 || !cpu.loadAvg.every(isNumber))) {
+      errors.push('cpu.loadAvg: expected [number, number, number] or null')
     }
     if (!isNumber(cpu.loadPercent)) errors.push('cpu.loadPercent: expected number')
     if (!Array.isArray(cpu.perCore)) {

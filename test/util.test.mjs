@@ -338,25 +338,33 @@ test('createCache.getStale rejects a cold load failure (caller reports it)', asy
 
 test('resolveCommand returns absolute paths unchanged and resolves known tools', () => {
   assert.equal(resolveCommand('/absolute/path/to/tool'), '/absolute/path/to/tool')
-  const ps = resolveCommand('ps')
-  assert.ok(ps.startsWith('/'), 'ps should resolve to an absolute path from COMMAND_DIRS')
-  assert.ok(ps.endsWith('/ps'))
+  if (process.platform === 'win32') {
+    const cmd = resolveCommand('cmd')
+    assert.ok(cmd.toLowerCase().endsWith('cmd.exe'), 'cmd should resolve to cmd.exe from System32')
+    assert.ok(cmd.includes('\\'), 'Windows paths use backslashes')
+  } else {
+    const ps = resolveCommand('ps')
+    assert.ok(ps.startsWith('/'), 'ps should resolve to an absolute path from COMMAND_DIRS')
+    assert.ok(ps.endsWith('/ps'))
+  }
   // Unknown names stay verbatim so execFile surfaces a clear ENOENT.
   assert.equal(resolveCommand('definitely-not-a-real-command-xyz'), 'definitely-not-a-real-command-xyz')
 })
 
 test('execCommand returns stdout and caps oversized output', async () => {
-  assert.equal((await execCommand('printf', ['hello'])).trim(), 'hello')
-  const capped = await execCommand('seq', ['1', '1000'], { outputCap: 8 })
+  const node = process.execPath
+  assert.equal((await execCommand(node, ['-e', 'process.stdout.write("hello")'])).trim(), 'hello')
+  const capped = await execCommand(node, ['-e', 'process.stdout.write("x".repeat(1000))'], { outputCap: 8 })
   assert.equal(capped.length, 8, 'output above outputCap must be truncated')
-  const uncapped = await execCommand('seq', ['1', '3'], { outputCap: 0 })
+  const uncapped = await execCommand(node, ['-e', 'process.stdout.write("1\\n2\\n3\\n")'], { outputCap: 0 })
   assert.equal(uncapped.trim(), '1\n2\n3')
 })
 
 test('execCommand rejects on timeout and on a missing command', async () => {
+  const node = process.execPath
   const started = Date.now()
   await assert.rejects(
-    () => execCommand('sleep', ['5'], { timeout: 120 }),
+    () => execCommand(node, ['-e', 'setTimeout(() => {}, 5000)'], { timeout: 120 }),
     /timed out after 120ms/,
   )
   assert.ok(Date.now() - started < 2000, 'the timeout must fire quickly')
@@ -368,10 +376,11 @@ test('execCommand rejects on timeout and on a missing command', async () => {
 })
 
 test('execCommand marks transient timeouts so callers can retry (isTimeoutError)', async () => {
-  const timeoutError = await execCommand('sleep', ['5'], { timeout: 100 }).catch((error) => error)
+  const node = process.execPath
+  const timeoutError = await execCommand(node, ['-e', 'setTimeout(() => {}, 5000)'], { timeout: 100 }).catch((error) => error)
   assert.equal(isTimeoutError(timeoutError), true, 'a killed-by-timeout failure must be retryable')
   assert.equal(timeoutError.timedOut, true)
-  assert.equal(timeoutError.command, 'sleep')
+  assert.equal(timeoutError.command, node)
 
   const missing = await execCommand('definitely-not-a-real-command-xyz', []).catch((error) => error)
   assert.equal(isTimeoutError(missing), false, 'a definitive failure must not be retried as a timeout')

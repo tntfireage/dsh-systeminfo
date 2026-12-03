@@ -241,7 +241,7 @@ test('single-source methods return §6-shaped values', async () => {
   assert.ok(isPercent(cpu.usagePercent))
   assert.equal(cpu.perCore.length, cpu.perCore.length) // array
   assert.ok(Array.isArray(cpu.perCore) && cpu.perCore.length > 0)
-  assert.ok(Array.isArray(cpu.loadAvg) && cpu.loadAvg.length === 3)
+  assert.ok(cpu.loadAvg === null || (Array.isArray(cpu.loadAvg) && cpu.loadAvg.length === 3))
   assert.equal(typeof cpu.source, 'string')
 
   const memory = await service.memory()

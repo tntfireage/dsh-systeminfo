@@ -717,7 +717,7 @@ function isLoopbackHostname(hostname) {
 function launchBrowser(url) {
   const command = process.platform === 'darwin'
     ? '/usr/bin/open'
-    : process.platform === 'win32' ? 'cmd.exe' : 'xdg-open'
+    : process.platform === 'win32' ? (process.env.ComSpec || 'cmd.exe') : 'xdg-open'
   if (process.platform !== 'darwin' && process.platform !== 'win32' && process.platform !== 'linux') {
     return Promise.reject(new Error(`opening a browser is not supported on ${process.platform}`))
   }

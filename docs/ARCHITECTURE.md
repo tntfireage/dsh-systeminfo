@@ -33,6 +33,7 @@ dsh-systeminfo/
 │   ├── collectors.js         #   采集器聚合与缓存（平台分发）
 │   ├── platform/macos.js     #   macOS 采集实现
 │   ├── platform/linux.js     #   Linux 采集实现
+│   ├── platform/windows.js   #   Windows 采集实现（PowerShell CIM + Get-Process）
 │   ├── platform/generic.js   #   通用兜底（os/ps/df）
 │   ├── service.js            #   SystemInfo 服务实现
 │   └── http.js               #   Web 路由（JSON API + 静态页面）
@@ -155,6 +156,8 @@ interface SystemInfoService {
 > `gpu.utilizationPercent`、`disk.usedPercent` 等占比字段为 0–100（保留 1 位小数）。
 > 例外：`ProcessRow.cpuPercent` 是进程 CPU 占用率，多线程进程可 **>100**（如 170.1）；
 > `cpu.loadPercent = loadAvg[0]/cpuCount*100` 在过载时也可 **>100**，两者按原值输出、不做钳制。
+> Windows 没有 load-average 计数器（`os.loadavg()` 恒为 `[0,0,0]`），此时 `loadAvg` 为 `null`，
+> `loadPercent` 取实测 CPU 总体占用。
 
 ```ts
 interface SystemSnapshot {
@@ -163,8 +166,8 @@ interface SystemSnapshot {
   durationMs: number
   host: {
     hostname: string; platform: string; release: string; arch: string
-    model: string | null             // 友好机型名（macOS: SPHardwareDataType machine_name，如 "MacBook Pro"）
-    modelIdentifier: string | null   // 硬件标识（macOS: "Mac17,9"）
+    model: string | null             // 友好机型名（macOS: SPHardwareDataType machine_name，如 "MacBook Pro"；Windows: Win32_ComputerSystem.Model）
+    modelIdentifier: string | null   // 硬件标识（macOS: "Mac17,9"；Windows: "Manufacturer Model"）
     uptimeSec: number; bootTime: string | null
     nodeVersion: string; cpuModel: string; cpuCount: number; physicalCpuCount: number | null
   }
@@ -182,8 +185,8 @@ interface SystemSnapshot {
 interface CpuSnapshot {
   usagePercent: number; userPercent: number; systemPercent: number; idlePercent: number
   nicePercent: number
-  loadAvg: [number, number, number]
-  loadPercent: number                       // loadAvg[0] / cpuCount * 100
+  loadAvg: [number, number, number] | null  // Windows 无 load average，为 null
+  loadPercent: number                       // loadAvg[0] / cpuCount * 100；Windows 为 CPU 总体占用
   perCore: Array<{
     index: number; usagePercent: number; userPercent: number; systemPercent: number
     idlePercent: number; nicePercent: number
@@ -236,7 +239,7 @@ interface EnergySnapshot {
 interface ProcessRow {
   pid: number; ppid: number | null; user: string; command: string; name: string
   cpuPercent: number; memoryPercent: number; rssBytes: number; vsizeBytes: number | null
-  powerImpact: number | null                 // macOS: top 的 POWER 列（0–100+ 的能耗影响值）
+  powerImpact: number | null                 // macOS: top 的 POWER 列（0–100+ 的能耗影响值）；Windows: 按 CPU 占比估算（同时置 powerEstimated: true）
   threads: number | null; state: string | null; elapsed: string | null
 }
 
@@ -290,6 +293,28 @@ interface DiskRow {
 
 Linux 兜底：`/proc/stat`、`/proc/meminfo`、`/proc/[pid]/stat`、`ps`、`nvidia-smi`（可选）、
 `/sys/class/powercap/**/energy_uj`（可选）、`df -k -P`、`who`。拿不到的字段置 `null`。
+
+Windows（`src/host/platform/windows.js`）：没有 procfs / `ps` / `top`，因此分两类来源：
+
+- **慢变事实一次取回**：一段 PowerShell 脚本查询 CIM/WMI（`Win32_ComputerSystem`、
+  `Win32_Processor`、`Win32_OperatingSystem`、`Win32_VideoController`、`Win32_LogicalDisk`
+  （仅 `DriveType` 2/3）、`Win32_Battery`、`root/wmi BatteryStatus`），输出一个压缩 JSON，
+  缓存 5s、超时 10s；脚本显式设置 `[Console]::OutputEncoding = UTF8`（Windows PowerShell 默认
+  按 OEM 代码页输出会乱码）。这样一次 snapshot 只付一次 PowerShell 启动成本。
+- **进程表**：`Get-Process`（比 `Win32_Process` 快得多）取 `Id/Name/CPU/WorkingSet64/
+  VirtualMemorySize64/UserName/Threads`；`CPU` 是累计 CPU 秒，用两次采样差值除以采样间隔得到
+  `cpuPercent`（首次快照补一次 300ms 的冷采样，避免全 0）。`ppid` 为 `null`，`user` 在非提权时
+  为 `unknown`，`state` 由 CPU 占用推导（Running/Sleeping），`elapsed` 为 `null`。
+- **可选探测**：`nvidia-smi --query-gpu=... --format=csv,noheader,nounits` 提供 GPU 利用率 /
+  显存 / 温度；`quser` 提供交互会话，失败回退 `Win32_ComputerSystem.UserName`（terminal 为
+  `console`）。两者缺失都不算错误、不写入 `errors[]`。
+- **每进程能耗**：Windows 没有文档化的按进程能耗 API，`collectPower` 返回**估算值**：
+  把进程 CPU 占比归一到逻辑 CPU 容量，在 4W（空闲）与 45W（满载）之间缩放，再按 CPU 占比分给
+  各进程；每行带 `powerEstimated: true`，仪表盘把排行标题标为「能耗影响估值」。这是估算，
+  不是实测，文档与 UI 都必须如实标注。
+- **命令解析**：`util.resolveCommand` 在 win32 下搜索 `%SystemRoot%\System32`、
+  `WindowsPowerShell\v1.0`、`Wbem`、NVIDIA NVSMI 目录，并补 `.exe`/`.com` 后缀。
+- Windows 不采集 CPU/GPU 温度（插件不使用管理员权限），相关字段为 `null`。
 
 ## 8. Client（GUI）bundle 契约
 

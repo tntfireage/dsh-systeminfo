@@ -14,6 +14,7 @@ import os from 'node:os'
 import { createGenericCollectors } from './platform/generic.js'
 import { createLinuxCollectors } from './platform/linux.js'
 import { createMacosCollectors } from './platform/macos.js'
+import { createWindowsCollectors } from './platform/windows.js'
 import { round } from './util.js'
 
 /** Process sort keys accepted by the service and the HTTP API. */
@@ -223,6 +224,7 @@ export function createCollectors(options = {}) {
 function createPlatformCollectors(options) {
   if (process.platform === 'darwin') return createMacosCollectors(options)
   if (process.platform === 'linux') return createLinuxCollectors(options)
+  if (process.platform === 'win32') return createWindowsCollectors(options)
   return createGenericCollectors(options)
 }
 

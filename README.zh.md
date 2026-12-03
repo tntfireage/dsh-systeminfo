@@ -19,13 +19,13 @@
 
 - **CPU**：整体利用率环、用户/系统/空闲/温度、1/5/15 分钟 load average、全部逻辑核心的逐核热力柱；
 - **内存**：总量/已用、wired / active / compressed / cached / free 堆叠条、swap、内存压力；
-- **GPU**：Apple GPU 利用率、Renderer/Tiler 占用、统一内存占用、输出显示器列表；
-- **能耗**：整机输入功率、系统负载功率、电池电量/功率/剩余时间、充电状态、热压；
+- **GPU**：平台可提供时展示利用率、显存、温度与输出显示器（macOS 走 `ioreg`；Windows 走 CIM + 可选 `nvidia-smi`）；
+- **能耗**：整机输入功率、系统负载功率、电池电量/功率/剩余时间、充电状态、热压（平台提供时）；
 - **登录用户**：`who -u` 会话列表（终端、登录时间、空闲时长）；
 - **活跃进程**：默认按 CPU 排序，可切换按内存、按能耗；带搜索、数量选择、占比条；
 - **进程操作**：表格最后一列「操作」提供 **STOP** 按钮——4 秒内点两次确认后由 Host 结束该进程
   （先 `SIGTERM`，2 秒未退出再 `SIGKILL`），右下角给出成功/失败提示；PID 1、DSH 宿主自身及其祖先受保护；
-- **能耗排行**：按进程的能耗影响（macOS `top` POWER 列）排序；
+- **能耗排行**：按进程的能耗影响排序（macOS 为 `top` POWER 实测值；Windows 为 CPU 占比估算值，界面会标注「估值」）；
 - **磁盘**：各卷已用/总量/可用、占用条、85%/95% 告警配色；
 - **主机信息**：机型、CPU 型号、核心数、系统版本、Node 版本、启动时间、运行时长。
 
@@ -44,7 +44,7 @@ DSH GUI 内嵌（点击左侧栏底部「系统信息」）：
 
 ## 安装
 
-要求：DSH ≥ 0.2.0，Node ≥ 20。macOS 为第一优先级平台（Apple Silicon / Intel 均可）；Linux 为尽力而为的兜底实现；其他平台只提供通用指标。
+要求：DSH ≥ 0.2.0，Node ≥ 20。macOS（Apple Silicon / Intel）与 Windows 10/11 为第一优先级平台；Linux 为尽力而为的兜底实现；其他平台只提供通用指标。
 
 ### 方式 A：从 GitHub 安装（推荐）
 
@@ -187,6 +187,23 @@ curl -s -X POST -H 'content-type: application/json' -H 'x-dsh-systeminfo-action:
 所有外部命令都有 1.5–3s 超时、输出上限、绝对路径解析（不依赖 GUI 的 `PATH`）和失败降级；
 不使用 `sudo`。拿不到的字段为 `null`（例如无 root 时的 CPU 温度），仪表盘显示 `—`。
 
+## 数据来源（Windows）
+
+| 指标 | 来源 |
+|---|---|
+| 逐核 CPU | `os.cpus()` 两次采样差值 |
+| 内存 / 页面文件 | `Win32_OperatingSystem` 的 TotalVisibleMemorySize / FreePhysicalMemory、SizeStoredInPagingFiles / FreeSpaceInPagingFiles |
+| 进程 | `Get-Process`（Name/CPU/WorkingSet64/VirtualMemorySize64/UserName/Threads）；`CPU` 为累计 CPU 秒，用两次采样差值算 `cpuPercent` |
+| 每进程能耗 | **估算**：CPU 占比在 4W（空闲）–45W（满载）间缩放后按占比分摊，行上带 `powerEstimated: true`（Windows 无文档化的按进程能耗 API） |
+| GPU | `Win32_VideoController` + 可选 `nvidia-smi`（利用率/显存/温度） |
+| 能耗 / 电池 | `Win32_Battery` + `root/wmi BatteryStatus`（DischargeRate mW → W、PowerOnline） |
+| 磁盘 | `Win32_LogicalDisk`（仅 DriveType 2/3，即固定盘与可移动盘） |
+| 用户 | `quser`（会话名/ID/状态/空闲/登录时间），失败回退 `Win32_ComputerSystem.UserName` |
+
+慢变事实由**一段** PowerShell 脚本一次性查询 CIM 并输出 JSON（缓存 5s、超时 10s），避免每个指标各起一次
+PowerShell；脚本显式设置 UTF-8 输出，避免中文/日文 Windows 的 OEM 代码页乱码。`nvidia-smi`、`quser`
+缺失不算错误、不写入 `errors[]`。Windows 侧不采集 CPU/GPU 温度（不使用管理员权限）。
+
 ## 安全与隐私
 
 - Web 路由默认公开，但 Web 服务器只监听 loopback（`127.0.0.1`）；数据不会离开本机。
@@ -198,6 +215,7 @@ curl -s -X POST -H 'content-type: application/json' -H 'x-dsh-systeminfo-action:
 ```sh
 node scripts/build.mjs           # 把 src/host + src/client.js + src/web 复制进 lib/（并做静态检查）
 node --test test/                # 单元 + 路由 + 打包契约测试
+node scripts/windows-smoke.mjs   # Windows live 采集 smoke（其他平台自动跳过）
 node scripts/verify.mjs http://127.0.0.1:63405   # 已安装实例的 e2e 契约验证
 node scripts/verify.mjs http://127.0.0.1:63405 --probe  # 含消费者示例路由
 ```
@@ -214,12 +232,32 @@ node scripts/verify.mjs http://127.0.0.1:63405 --probe  # 含消费者示例路�
 渲染进程的 `window.open` 会被主进程拦截；普通浏览器里仍使用原生新标签页。
 该路由只接受 loopback 对端与 loopback Host，目标固定为请求自身 origin，并有 1.2s 冷却。
 
+### Windows CI
+
+GitHub Actions 在真实 `windows-latest` runner 上跑全量测试和 live 采集 smoke：
+
+<https://github.com/tntfireage/dsh-systeminfo/actions/workflows/windows.yml>
+
+在 Windows 本机复现：
+
+```sh
+node --test test/
+node scripts/build.mjs
+node scripts/windows-smoke.mjs
+```
+
+`windows-smoke.mjs` 直接调用构建后的采集器读取本机真实数据（CIM、`Get-Process` CPU 差值、
+磁盘、用户），把采集结果以 JSON 打印；任一核心数据源为空或报错即失败。非 Windows 平台会打印
+`skipped` 并以 0 退出。
+
 ## 已知限制
 
 - macOS 上 CPU 温度、GPU 温度、热压等级需要 root（`powermetrics`），默认显示 `—`；
-- 每进程能耗仅 macOS `top` 提供；Linux 上能耗排序降级为 CPU 排序；
+- 每进程能耗在 macOS 为实测值；Windows 为按 CPU 占比的**估算值**（`powerEstimated: true`）；Linux 上能耗排序降级为 CPU 排序；
 - Apple Silicon 统一内存没有"显存总量"，GPU 卡只显示已用/已分配；
-- Linux 支持为尽力而为：procfs/sysfs、`nvidia-smi`（如安装）、`df`、`who`，缺失项为 `null`。
+- Windows 没有 load average（`os.loadavg()` 恒为 `[0,0,0]`），负载条改显示 CPU 总体占用，`loadAvg` 为 `null`；
+- Linux 支持为尽力而为：procfs/sysfs、`nvidia-smi`（如安装）、`df`、`who`，缺失项为 `null`；
+- Windows 不采集 CPU/GPU 温度；非提权时其他用户的进程 `user` 可能为 `unknown`。
 
 ## License
 

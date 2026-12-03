@@ -1,6 +1,6 @@
 {
   "name": "dsh-systeminfo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DeepSeek Harness plugin: live system dashboard (per-core CPU, memory, GPU, processes, energy, disks) with a browser page, a GUI panel, and a host service other plugins can inject.",
   "icon": "./assets/icon-180.png",
   "type": "module",
@@ -34,7 +34,8 @@
     "gpu",
     "processes",
     "energy",
-    "disk"
+    "disk",
+    "windows"
   ],
   "author": "tntfireage",
   "license": "MIT",
