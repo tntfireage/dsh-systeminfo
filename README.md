@@ -90,7 +90,7 @@ cd <profile> && pnpm install
 ## Usage
 
 Open the Web GUI URL with the path replaced by `/systeminfo/`, e.g.
-`http://127.0.0.1:63405/systeminfo/`, or use "在浏览器打开" in the GUI overlay.
+`http://127.0.0.1:63405/systeminfo/`, or open the 系统信息 overlay from the sidebar footer.
 Keyboard/mouse: `R` refreshes, the theme button toggles dark/light, the process panel supports
 search / sort / limit.
 
@@ -148,18 +148,16 @@ lives in [`examples/consumer-plugin/`](examples/consumer-plugin/).
 | GET | `/systeminfo/api/energy?limit=20` | system power + process energy |
 | GET | `/systeminfo/api/disks` | disk volumes |
 | GET | `/systeminfo/api/cpu` `/memory` `/gpu` `/users` | single metrics |
-| POST | `/systeminfo/api/open` | ask the host to open the dashboard in the default browser (loopback only; used by the GUI button) |
 | POST | `/systeminfo/api/kill` | stop a process (the table's "操作 / STOP" action): body `{"pid":123}` + header `x-dsh-systeminfo-action: kill`; SIGTERM, SIGKILL after 2 s; PID 1 / the host and its ancestors are protected; loopback only |
 
 ```sh
 curl -s http://127.0.0.1:63405/systeminfo/api/snapshot | jq '.cpu.usagePercent, .memory.usedPercent'
-curl -s -X POST http://127.0.0.1:63405/systeminfo/api/open   # open the dashboard in your browser
 curl -s -X POST -H 'content-type: application/json' -H 'x-dsh-systeminfo-action: kill' \
      -d '{"pid":12345}' http://127.0.0.1:63405/systeminfo/api/kill   # stop one process
 ```
 
 JSON responses are `application/json; charset=utf-8` with `cache-control: no-store`; only
-GET/HEAD are accepted (405 + `allow`, except `POST /api/open` and `POST /api/kill`), unknown paths return 404, invalid query values 400.
+GET/HEAD are accepted (405 + `allow`, except `POST /api/kill`), unknown paths return 404, invalid query values 400.
 
 ## Security
 
@@ -207,12 +205,6 @@ On Windows the slow CIM facts come from one cached PowerShell query (5 s TTL, 10
 the process table comes from `Get-Process` with CPU derived from the cumulative CPU-time delta.
 Missing optional commands (`nvidia-smi`, `quser`) never fail a snapshot. The host never runs
 `sudo`/elevation, so fields that need administrator rights stay `null`.
-
-The "open in browser" button uses `POST /systeminfo/api/open`: the host process launches the
-OS browser (`open` / `start` / `xdg-open`) because the DSH GUI runs inside Electron, where the
-renderer's `window.open` is intercepted by the main process. A normal browser keeps using a
-native new tab. The route accepts loopback peers and loopback Host headers only, always targets
-the request's own origin, and is rate-limited to one launch per 1.2 s.
 
 ### Windows CI
 

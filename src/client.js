@@ -21,8 +21,6 @@ window.__ModuleLoader__.load({
 
     /** Host route prefix serving the dashboard (ARCHITECTURE.md §5). */
     const BASE_PATH = '/systeminfo/'
-    /** Host endpoint that opens the dashboard in the OS default browser. */
-    const OPEN_ENDPOINT = '/systeminfo/api/open'
     /** Id of the injected style element; a second apply replaces the first. */
     const STYLE_ID = 'dsh-systeminfo-modal-styles'
     /** Above the shell's menus/popovers (installed plugins use this level too). */
@@ -119,60 +117,6 @@ window.__ModuleLoader__.load({
       return `${BASE_PATH}?embed=1&theme=${scheme}${token > 0 ? `&refresh=${token}` : ''}`
     }
 
-    /**
-     * Whether this page runs inside the DSH desktop shell (Electron). There
-     * `window.open` is intercepted by the main process and may not reach the
-     * user's default browser, so the host route is used instead.
-     *
-     * @returns {boolean}
-     */
-    function runsInElectronShell() {
-      try {
-        return typeof navigator !== 'undefined' && /Electron\//u.test(navigator.userAgent ?? '')
-      } catch (error) {
-        return false
-      }
-    }
-
-    /** Plain `window.open` fallback; a blocked popup stays a no-op. */
-    function openDashboardWithWindow() {
-      try {
-        const opened = window.open(BASE_PATH, '_blank', 'noopener,noreferrer')
-        if (opened !== null && typeof opened === 'object') opened.opener = null
-      } catch (error) {
-        // Popup blocked: the modal itself still shows the dashboard.
-      }
-    }
-
-    /**
-     * Open the dashboard in the user's browser.
-     *
-     * In a normal browser a popup from this click is the best result (a new
-     * tab). Inside the Electron shell the Host is asked to launch the OS
-     * browser instead; if that route is unavailable (old host build, mounted
-     * elsewhere) the popup fallback still runs.
-     */
-    function openDashboardInBrowser() {
-      if (!runsInElectronShell()) {
-        openDashboardWithWindow()
-        return
-      }
-      try {
-        fetch(OPEN_ENDPOINT, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: '{}',
-          cache: 'no-store',
-        }).then((response) => {
-          if (!response.ok) openDashboardWithWindow()
-        }).catch(() => {
-          openDashboardWithWindow()
-        })
-      } catch (error) {
-        openDashboardWithWindow()
-      }
-    }
-
     /* ------------------------------------------------------------------ */
     /* Icons                                                               */
     /* ------------------------------------------------------------------ */
@@ -200,15 +144,6 @@ window.__ModuleLoader__.load({
         h('path', { key: 'arc', d: 'M4.5 17.5a7.5 7.5 0 0 1 15 0' }),
         h('path', { key: 'needle', d: 'M12 17.5 16.2 12.2' }),
         h('circle', { key: 'hub', cx: 12, cy: 17.5, r: 1.35, fill: 'currentColor', stroke: 'none' }),
-      ])
-    }
-
-    /** Arrow leaving a box: "open in browser". */
-    function ExternalIcon({ size = 15 }) {
-      return strokeSvg(size, [
-        h('path', { key: 'shaft', d: 'M14 3h7v7' }),
-        h('path', { key: 'line', d: 'M21 3l-9 9' }),
-        h('path', { key: 'box', d: 'M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5' }),
       ])
     }
 
@@ -419,12 +354,6 @@ window.__ModuleLoader__.load({
   background: var(--dsw-alias-interactive-bg-hover-danger, rgba(236, 19, 19, 0.1));
 }
 
-.dsh-sysinfo-button--primary {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.12));
-  border-color: var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.28));
-  color: var(--dsw-alias-label-primary, inherit);
-}
-
 .dsh-sysinfo-frame-wrap {
   position: relative;
   flex: 1 1 auto;
@@ -564,9 +493,8 @@ window.__ModuleLoader__.load({
      * @param {number} props.refreshToken - Bumped to force the iframe to reload.
      * @param {() => void} props.onClose - Close the dialog.
      * @param {() => void} props.onRefresh - Reload the embed.
-     * @param {() => void} props.onOpenInBrowser - Open the dashboard in a tab.
      */
-    function SystemInfoDialog({ theme, refreshToken, onClose, onRefresh, onOpenInBrowser }) {
+    function SystemInfoDialog({ theme, refreshToken, onClose, onRefresh }) {
       const panelRef = React.useRef(null)
       const closeRef = React.useRef(null)
       const frameRef = React.useRef(null)
@@ -676,13 +604,6 @@ window.__ModuleLoader__.load({
           h('button', {
             type: 'button',
             className: 'dsh-sysinfo-button',
-            title: '在新的浏览器标签页打开仪表盘',
-            onClick: onOpenInBrowser,
-          }, h(ExternalIcon, { size: 15 }),
-          h('span', { className: 'dsh-sysinfo-button-label' }, '在浏览器打开')),
-          h('button', {
-            type: 'button',
-            className: 'dsh-sysinfo-button',
             title: '重新加载仪表盘',
             onClick: onRefresh,
           }, h(RefreshIcon, { size: 15 }),
@@ -713,12 +634,7 @@ window.__ModuleLoader__.load({
             role: 'alert',
           }, h('p', { className: 'dsh-sysinfo-fallback-title' }, '仪表盘暂时无法在此处显示'),
           h('p', { className: 'dsh-sysinfo-fallback-text' },
-            '服务可能仍在启动或页面未能加载。可以稍后点击「刷新」，或在新标签页打开完整仪表盘。'),
-          h('button', {
-            type: 'button',
-            className: 'dsh-sysinfo-button dsh-sysinfo-button--primary',
-            onClick: onOpenInBrowser,
-          }, '在浏览器打开')))),
+            '服务可能仍在启动或页面未能加载。可以稍后点击「刷新」重试。')))),
       )
     }
 
@@ -755,7 +671,6 @@ window.__ModuleLoader__.load({
       }, [])
       const closeModal = React.useCallback(() => { setOpen(false) }, [])
       const refresh = React.useCallback(() => { setRefreshToken((token) => token + 1) }, [])
-      const openInBrowser = React.useCallback(() => { openDashboardInBrowser() }, [])
 
       return h(React.Fragment, null,
         h('button', {
@@ -776,7 +691,6 @@ window.__ModuleLoader__.load({
           refreshToken,
           onClose: closeModal,
           onRefresh: refresh,
-          onOpenInBrowser: openInBrowser,
         }))
     }
 

@@ -462,19 +462,6 @@ html.is-ready .boot-line {
   padding: 0;
 }
 
-.btn-primary {
-  border-color: transparent;
-  background: linear-gradient(135deg, var(--accent), #7c5cff);
-  color: #fff;
-  box-shadow: 0 8px 20px -10px rgba(91, 140, 255, 0.75);
-}
-
-.btn-primary:hover {
-  background: linear-gradient(135deg, #6d9aff, #8b70ff);
-  color: #fff;
-  border-color: transparent;
-}
-
 .btn-sm {
   height: 28px;
   padding: 0 10px;
@@ -502,14 +489,6 @@ html.is-ready .boot-line {
 
 :root[data-theme="light"] .theme-toggle .icon-sun {
   display: none;
-}
-
-.open-browser {
-  display: none;
-}
-
-html.embed .open-browser {
-  display: inline-flex;
 }
 
 /* --------------------------- 5. 错误提示条 ---------------------------- */
@@ -2059,14 +2038,6 @@ html:not(.is-ready) .stats {
     padding: 0;
   }
 
-  .topbar-actions .btn-primary {
-    width: auto;
-    padding: 0 12px;
-  }
-
-  html.embed .open-browser > span {
-    display: inline;
-  }
 
   .panel-actions {
     width: 100%;

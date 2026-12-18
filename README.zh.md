@@ -96,7 +96,7 @@ cd <profile> && pnpm install
 http://127.0.0.1:63405/systeminfo/
 ```
 
-也可以用 GUI 弹层右上角的「在浏览器打开」。页面是公开路由（Security 一节说明），无需登录 Cookie。
+也可以点击左侧栏底部的「系统信息」打开 GUI 弹层查看。页面是公开路由（Security 一节说明），无需登录 Cookie。
 快捷操作：`R` 立即刷新、主题按钮切换深浅色、进程区可搜索 / 切换排序 / 调整条数。
 
 ### 配置
@@ -158,17 +158,15 @@ ctx.systemInfo.users()                                   // Promise<UserRow[]>
 | GET | `/systeminfo/api/energy?limit=20` | 系统功率 + 进程能耗 |
 | GET | `/systeminfo/api/disks` | 磁盘卷 |
 | GET | `/systeminfo/api/cpu` `/memory` `/gpu` `/users` | 单项指标 |
-| POST | `/systeminfo/api/open` | 让 Host 用系统默认浏览器打开仪表盘（仅 loopback，GUI 内「在浏览器打开」按钮用） |
 | POST | `/systeminfo/api/kill` | 结束进程（进程表「操作 / STOP」用）：body `{"pid":123}` + 请求头 `x-dsh-systeminfo-action: kill`；SIGTERM→2s 后 SIGKILL；PID 1/宿主自身及祖先受保护，仅 loopback |
 
 ```sh
 curl -s http://127.0.0.1:63405/systeminfo/api/snapshot | jq '.cpu.usagePercent, .memory.usedPercent, .processes[0]'
-curl -s -X POST http://127.0.0.1:63405/systeminfo/api/open   # 在默认浏览器打开仪表盘
 curl -s -X POST -H 'content-type: application/json' -H 'x-dsh-systeminfo-action: kill' \
      -d '{"pid":12345}' http://127.0.0.1:63405/systeminfo/api/kill   # 结束进程
 ```
 
-响应均为 `application/json; charset=utf-8` + `cache-control: no-store`；只接受 GET/HEAD（405 + `allow`，`POST /api/open`、`POST /api/kill` 除外），未知路径 404，非法查询参数 400。
+响应均为 `application/json; charset=utf-8` + `cache-control: no-store`；只接受 GET/HEAD（405 + `allow`，`POST /api/kill` 除外），未知路径 404，非法查询参数 400。
 
 ## 数据来源（macOS）
 
@@ -226,11 +224,6 @@ node scripts/verify.mjs http://127.0.0.1:63405 --probe  # 含消费者示例路�
 **禁用再启用**一次（Host 半会即时重载，无需重启 DSH），然后刷新 GUI 页面（客户端 bundle 随之更新）。
 只有首次安装（新包解析）才需要重启应用。仓库中的 `lib/` 是提交好的构建产物，保证从 GitHub
 安装即可直接用；修改 `src/` 后记得重新 build 并提交 `lib/`。
-
-「在浏览器打开」的实现：Host 提供 `POST /systeminfo/api/open`，由 Host 进程调用系统浏览器启动器
-（macOS `open` / Linux `xdg-open` / Windows `start`），因为 DSH GUI 跑在 Electron 里，
-渲染进程的 `window.open` 会被主进程拦截；普通浏览器里仍使用原生新标签页。
-该路由只接受 loopback 对端与 loopback Host，目标固定为请求自身 origin，并有 1.2s 冷却。
 
 ### Windows CI
 

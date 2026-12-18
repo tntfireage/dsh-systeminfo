@@ -18,7 +18,7 @@
 - **网页仪表盘**：`http://127.0.0.1:<web-port>/systeminfo/`，可直接用浏览器打开；
 - **DSH Host 服务** `ctx.systemInfo`：其他插件 `inject: ['systemInfo']` 后直接调用。
 
-外加 **GUI 内入口**：左侧栏底部图标 → 弹层内嵌同一个仪表盘（iframe），并带“在浏览器打开”。
+外加 **GUI 内入口**：左侧栏底部图标 → 弹层内嵌同一个仪表盘（iframe）。
 
 ## 2. 目录结构与写作用域（严格分区，避免并发冲突）
 
@@ -141,14 +141,11 @@ interface SystemInfoService {
 | GET | `/systeminfo/api/gpu` | `{ ok, generatedAt, ...GpuSnapshot }` |
 | GET | `/systeminfo/api/users` | `{ ok, generatedAt, users: UserRow[] }` |
 | GET | `/systeminfo/api/health` | `{ ok, name, version, pid, uptimeSec, platform, generatedAt }` |
-| POST | `/systeminfo/api/open` | 用系统默认浏览器打开仪表盘：`{ ok, url, opened, throttled? }`。仅允许 loopback 对端 + loopback Host，目标固定为请求自身 origin；1.2s 冷却；非 loopback / 非法 Host → 403/400，启动失败 → 500 `open-failed`。这是路由唯一的非 GET/HEAD 例外（Web GUI 跑在 Electron 里，`window.open` 会被主进程拦截） |
-| POST | `/systeminfo/api/kill` | 结束进程（进程表最后一列「操作 / STOP」）：body `{ pid }`，额外要求请求头 `x-dsh-systeminfo-action: kill` 与 `content-type: application/json`。成功 `{ ok, pid, signal: 'SIGTERM'\|'SIGKILL', exited }`（SIGTERM 后 2s 未退出则升级 SIGKILL）；`400 invalid-pid/invalid-json/missing-action/unsupported-media-type`、`403 forbidden/protected-process/not-permitted`（PID 1、宿主自身及其祖先一律拒绝）、`404 process-not-found`、`500 kill-failed`。与 `api/open` 一样仅限 loopback 对端 + loopback Host，并拒绝 `sec-fetch-site: cross-site/same-site` 与非 loopback `Origin` |
+| POST | `/systeminfo/api/kill` | 结束进程（进程表最后一列「操作 / STOP」）：body `{ pid }`，额外要求请求头 `x-dsh-systeminfo-action: kill` 与 `content-type: application/json`。成功 `{ ok, pid, signal: 'SIGTERM'\|'SIGKILL', exited }`（SIGTERM 后 2s 未退出则升级 SIGKILL）；`400 invalid-pid/invalid-json/missing-action/unsupported-media-type`、`403 forbidden/protected-process/not-permitted`（PID 1、宿主自身及其祖先一律拒绝）、`404 process-not-found`、`500 kill-failed`。这是路由唯一的非 GET/HEAD 例外：仅限 loopback 对端 + loopback Host，并拒绝 `sec-fetch-site: cross-site/same-site` 与非 loopback `Origin` |
 
 页面侧约定：HTML 里所有 API 相对路径都从 `location.pathname` 推导或以 `/systeminfo/api/...`
 绝对路径请求；支持 `?embed=1`（去掉页面外边距/头部大标题，适配 iframe）与
 `?theme=dark|light`（默认跟随 `prefers-color-scheme`）。页面**不得引用任何外部 CDN / 字体**。
-「在浏览器打开」按钮在普通浏览器用原生新标签；Electron UA 下改为 `POST api/open` 由宿主拉起
-系统浏览器，路由不可用时回退 `window.open`。
 
 ## 6. 数据模型（所有字节字段为 number；时间 ISO 字符串）
 
@@ -337,8 +334,8 @@ window.__ModuleLoader__.load({
 - 导出 `inject = ['slots']`（可选再含 `'theme'`），`apply(ctx)` 中用
   `ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({ name, id: 'systeminfo', order: 90, label: '系统信息' }, IconButton))`；
 - 图标按钮点击后打开**自管理的 fixed 弹层**（`ReactDOM.createPortal` 到 `document.body`），
-  弹层内是 `<iframe src="/systeminfo/?embed=1&theme=dark|light">`，头部有“在浏览器打开”
-  （`window.open('/systeminfo/', '_blank')`）、刷新、关闭按钮；ESC 与点击遮罩关闭；
+  弹层内是 `<iframe src="/systeminfo/?embed=1&theme=dark|light">`，头部有刷新、关闭按钮；
+  ESC 与点击遮罩关闭；
   焦点管理、`aria` 属性、`prefers-reduced-motion` 都要照顾；
 - 主题：读取 `document.documentElement` 的 `data-theme` / `class` 或 `matchMedia('(prefers-color-scheme: dark)')`，
   传给 iframe 的 `theme` 参数；

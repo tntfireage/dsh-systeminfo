@@ -10,38 +10,11 @@
  * The dashboard/API routes are intentionally public (loopback only), so no
  * browser cookie is needed. Exits non-zero on the first contract violation.
  */
-import { request } from 'node:http'
 import { writeFile } from 'node:fs/promises'
 
 const args = process.argv.slice(2)
 const probe = args.includes('--probe')
 const base = args.find(arg => arg.startsWith('http')) ?? 'http://127.0.0.1:63405'
-
-/**
- * Send a raw POST with a forged Host header (fetch forbids setting it), used to
- * prove the browser-open route refuses non-loopback authorities.
- *
- * @param {string} path request path.
- * @param {string} host forged Host header.
- * @returns {Promise<number>} response status.
- */
-function postWithHost(path, host) {
-  const target = new URL(base)
-  return new Promise((resolve, reject) => {
-    const req = request({
-      host: target.hostname,
-      port: target.port,
-      path,
-      method: 'POST',
-      headers: { host, 'content-type': 'application/json', 'content-length': '2' },
-    }, (res) => {
-      res.resume()
-      res.on('end', () => resolve(res.statusCode ?? 0))
-    })
-    req.on('error', reject)
-    req.end('{}')
-  })
-}
 
 let failures = 0
 const pass = (message) => { console.log(`  ✓ ${message}`) }
@@ -209,14 +182,6 @@ async function main() {
     expect(missing.status === 404, `/systeminfo/api/nope -> ${missing.status} (expect 404)`)
     const badSort = await fetch(`${base}/systeminfo/api/processes?sort=bogus`)
     expect(badSort.status === 400, `?sort=bogus -> ${badSort.status} (expect 400)`)
-
-    section('POST /systeminfo/api/open (browser launcher)')
-    const openGet = await fetch(`${base}/systeminfo/api/open`)
-    expect(openGet.status === 404, `GET /api/open -> ${openGet.status} (expect 404; POST only)`)
-    const openForbidden = await postWithHost('/systeminfo/api/open', 'evil.example.com')
-    expect(openForbidden === 403, `POST /api/open with non-loopback Host -> ${openForbidden} (expect 403)`)
-    const openOnSnapshot = await postWithHost('/systeminfo/api/snapshot', '127.0.0.1')
-    expect(openOnSnapshot === 405, `POST /api/snapshot -> ${openOnSnapshot} (expect 405)`)
 
     section('POST /systeminfo/api/kill (process STOP, safety paths only)')
     const killGet = await fetch(`${base}/systeminfo/api/kill`)
