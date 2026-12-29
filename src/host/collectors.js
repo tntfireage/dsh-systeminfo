@@ -15,10 +15,12 @@ import { createGenericCollectors } from './platform/generic.js'
 import { createLinuxCollectors } from './platform/linux.js'
 import { createMacosCollectors } from './platform/macos.js'
 import { createWindowsCollectors } from './platform/windows.js'
-import { round } from './util.js'
+import { collectProcessDetail, round } from './util.js'
 
 /** Process sort keys accepted by the service and the HTTP API. */
-export const PROCESS_SORTS = Object.freeze(['cpu', 'memory', 'power'])
+export const PROCESS_SORTS = Object.freeze(['cpu', 'memory', 'power', 'diskWrite', 'diskRead'])
+/** Process sort key -> cumulative I/O byte field on `ProcessRow`. */
+const DISK_SORT_FIELDS = Object.freeze({ diskWrite: 'diskWriteBytes', diskRead: 'diskReadBytes' })
 
 /**
  * Create the platform-dispatching collector set.
@@ -40,11 +42,13 @@ export function createCollectors(options = {}) {
    *   powerRows: Array<Record<string, unknown>> }>}
    */
   async function processDataset(errors) {
-    const [processes, power] = await Promise.all([
+    const [processes, power, diskIo] = await Promise.all([
       platform.collectProcesses(errors),
       platform.collectPower(errors),
+      platform.collectProcDiskIo(errors),
     ])
     const rows = mergePowerRows(processes.rows, power.rows, os.totalmem())
+    mergeDiskIoRows(rows, diskIo.rows)
     return {
       rows,
       powerRows: power.rows,
@@ -66,7 +70,7 @@ export function createCollectors(options = {}) {
     /**
      * Full `SystemSnapshot` assembled from every source in parallel.
      *
-     * @param {{ processLimit?: number, processSort?: 'cpu' | 'memory' | 'power' }} [options]
+     * @param {{ processLimit?: number, processSort?: 'cpu' | 'memory' | 'power' | 'diskWrite' | 'diskRead' }} [options]
      * @returns {Promise<{ value: Record<string, unknown>, errors: Array<Record<string, string>> }>}
      */
     async snapshot(options = {}) {
@@ -135,6 +139,51 @@ export function createCollectors(options = {}) {
     },
 
     /**
+     * Detailed view of one process: identity, start time, command line, and
+     * the latest resource sample (CPU, memory, disk I/O, power). Detail comes
+     * from a single `ps -ww` lookup; resource fields come from the same merged
+     * dataset the process list uses, so the numbers match the table.
+     *
+     * @param {number} pid process id (validated as a positive integer).
+     * @returns {Promise<{ value: Record<string, unknown> | null,
+     *   errors: Array<Record<string, string>> }>} `null` when the process is gone.
+     */
+    async processDetail(pid) {
+      const target = Number(pid)
+      if (!Number.isInteger(target) || target <= 0) return { value: null, errors: [] }
+      const errors = []
+      const [detail, dataset] = await Promise.all([
+        collectProcessDetail(target).catch((error) => {
+          errors.push({ source: 'ps', message: error instanceof Error ? error.message : String(error) })
+          return null
+        }),
+        processDataset(errors),
+      ])
+      if (detail === null) return { value: null, errors }
+      const row = dataset.rows.find((candidate) => Number(candidate.pid) === target)
+      return {
+        value: {
+          ...detail,
+          // Identity/resource fields the table already has take the merged
+          // dataset's values; the ps-specific ones (start time, argv …) win.
+          command: detail.command,
+          name: detail.name ?? row?.name,
+          user: row?.user ?? detail.user,
+          state: row?.state ?? detail.state,
+          cpuPercent: finiteOr(row?.cpuPercent, detail.cpuPercent),
+          memoryPercent: finiteOr(row?.memoryPercent, detail.memoryPercent),
+          rssBytes: finiteOr(row?.rssBytes, detail.rssBytes),
+          vsizeBytes: finiteOr(row?.vsizeBytes, detail.vsizeBytes),
+          powerImpact: finiteOr(row?.powerImpact, null),
+          threads: finiteOr(row?.threads, null),
+          diskReadBytes: finiteOr(row?.diskReadBytes, null),
+          diskWriteBytes: finiteOr(row?.diskWriteBytes, null),
+        },
+        errors,
+      }
+    },
+
+    /**
      * `EnergySnapshot` plus the top per-process power rows.
      *
      * @param {{ limit?: number }} [options]
@@ -193,6 +242,7 @@ export function createCollectors(options = {}) {
         platform.collectCpu(errors),
         platform.collectMemory(errors),
         platform.collectProcesses(errors),
+        platform.collectProcDiskIo(errors),
       ])
     },
 
@@ -275,11 +325,38 @@ function mergePowerRows(processRows, powerRows, totalMemoryBytes) {
       threads: typeof power.threads === 'number' ? power.threads : null,
       state: null,
       elapsed: null,
+      diskReadBytes: null,
+      diskWriteBytes: null,
     }
     rows.push(row)
     byPid.set(pid, row)
   }
   return rows
+}
+
+/**
+ * Merge per-process cumulative disk I/O counters (bytes) into the merged rows
+ * by pid. Rows without a sample keep `null` (rendered as `—`).
+ *
+ * @param {Array<Record<string, unknown>>} rows merged process rows (mutated).
+ * @param {Array<Record<string, unknown>>} diskIoRows rows from `collectProcDiskIo`.
+ */
+function mergeDiskIoRows(rows, diskIoRows) {
+  if (!Array.isArray(diskIoRows) || diskIoRows.length === 0) return
+  /** @type {Map<number, Record<string, unknown>>} */
+  const byPid = new Map(rows.map((row) => [Number(row.pid), row]))
+  for (const entry of diskIoRows) {
+    const pid = Number(entry.pid)
+    if (!Number.isInteger(pid)) continue
+    const row = byPid.get(pid)
+    if (row === undefined) continue
+    if (typeof entry.diskReadBytes === 'number' && Number.isFinite(entry.diskReadBytes)) {
+      row.diskReadBytes = Math.max(0, Math.round(entry.diskReadBytes))
+    }
+    if (typeof entry.diskWriteBytes === 'number' && Number.isFinite(entry.diskWriteBytes)) {
+      row.diskWriteBytes = Math.max(0, Math.round(entry.diskWriteBytes))
+    }
+  }
 }
 
 /**
@@ -292,7 +369,12 @@ function mergePowerRows(processRows, powerRows, totalMemoryBytes) {
  * `top` sample failed) the sort degrades to `cpu`, as the contract requires.
  *
  * @param {Array<Record<string, unknown>>} rows process rows.
- * @param {'cpu' | 'memory' | 'power'} sort sort key.
+ * `diskWrite` / `diskRead` rank by the per-process cumulative I/O byte counters
+ * (`diskWriteBytes` / `diskReadBytes`). Rows without data (non-macOS platforms,
+ * or a process that performed no I/O) sort as `0`, so they always trail rows
+ * that carry real counters; when no row has data the order degrades to `cpu`.
+ *
+ * @param {'cpu' | 'memory' | 'power' | 'diskWrite' | 'diskRead'} sort sort key.
  * @returns {Array<Record<string, unknown>>} a sorted copy.
  */
 function sortRows(rows, sort) {
@@ -305,6 +387,16 @@ function sortRows(rows, sort) {
       )
     }
     return sortRows(rows, 'cpu')
+  }
+  const diskField = DISK_SORT_FIELDS[sort]
+  if (diskField !== undefined) {
+    const hasDisk = rows.some((row) => typeof row[diskField] === 'number' && Number.isFinite(row[diskField]))
+    if (!hasDisk) return sortRows(rows, 'cpu')
+    return rows.slice().sort(
+      (left, right) =>
+        Number(right[diskField] ?? 0) - Number(left[diskField] ?? 0) ||
+        Number(right.cpuPercent) - Number(left.cpuPercent),
+    )
   }
   const copy = rows.slice()
   if (sort === 'memory') {
@@ -319,7 +411,7 @@ function sortRows(rows, sort) {
  * Normalize a process sort value, defaulting to `cpu`.
  *
  * @param {unknown} value requested sort.
- * @returns {'cpu' | 'memory' | 'power'}
+ * @returns {'cpu' | 'memory' | 'power' | 'diskWrite' | 'diskRead'}
  */
 export function normalizeSort(value) {
   return PROCESS_SORTS.includes(/** @type {string} */ (value)) ? /** @type {'cpu'} */ (value) : 'cpu'
@@ -338,4 +430,15 @@ export function normalizeInteger(value, fallback, min, max) {
   const number = typeof value === 'number' ? value : Number(value)
   if (!Number.isFinite(number) || !Number.isInteger(number)) return fallback
   return Math.min(Math.max(number, min), max)
+}
+
+/**
+ * Return `value` when it is a finite number, else the fallback.
+ *
+ * @param {unknown} value candidate number.
+ * @param {number | null} fallback value to use when `value` is not a number.
+ * @returns {number | null}
+ */
+function finiteOr(value, fallback) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }

@@ -9,9 +9,12 @@
 一个 DeepSeek Harness（DSH）插件 `dsh-systeminfo`，展示当前系统的关键信息：
 
 1. **系统负载**：整体 CPU + 每核 CPU 使用率、load average、内存、GPU、登录用户；
-2. **活跃进程**：默认按 CPU 排序，也可按内存 / 能耗排序；
-3. **能耗**：系统功率（电池/电源）按进程能耗排序；
-4. **磁盘占用**。
+2. **活跃进程**：默认按 CPU 排序，也可按内存 / 能耗 / 磁盘写入 / 磁盘读取排序；
+3. **能耗**：系统功率（电池/电源）按进程能耗排序。
+
+> 理论上仪表盘曾展示「磁盘卷占用」面板，现已按用户要求移除（卷面板对排查无指导意义）；
+> 磁盘采集仍在 Host 服务与 HTTP API 中保留（`snapshot.disks`、`service.disks()`、
+> `/systeminfo/api/disks`），供其他插件程序化使用；进程表的「磁盘写入/读取」两列保留。
 
 同时提供两种访问方式：
 
@@ -77,7 +80,7 @@ export function apply(ctx, config = {}) { /* ... */ }
 | 字段 | 默认 | 含义 |
 |---|---|---|
 | `basePath` | `/systeminfo` | 路由前缀（不要以 `/` 结尾） |
-| `refreshMs` | `2000` | **预留字段**：页面轮询节奏目前固定在 `dashboard.js`（snapshot/processes 2s、energy 5s、disks 10s），该值仅做校验，不注入页面 |
+| `refreshMs` | `2000` | **预留字段**：页面轮询节奏目前固定在 `dashboard.js`（snapshot/processes 2s、energy 5s），该值仅做校验，不注入页面 |
 | `sampleMs` | `1000` | CPU / 进程采样周期 |
 | `energySampleMs` | `5000` | 能耗采样周期 |
 | `maxProcesses` | `200` | 进程列表最多返回条数 |
@@ -105,8 +108,9 @@ export function apply(ctx) {
 ```ts
 interface SystemInfoService {
   readonly version: 1
-  snapshot(opts?: { processLimit?: number; processSort?: 'cpu' | 'memory' | 'power' }): Promise<SystemSnapshot>
-  processes(opts?: { sort?: 'cpu' | 'memory' | 'power'; limit?: number }): Promise<ProcessRow[]>
+  snapshot(opts?: { processLimit?: number; processSort?: 'cpu' | 'memory' | 'power' | 'diskWrite' | 'diskRead' }): Promise<SystemSnapshot>
+  processes(opts?: { sort?: 'cpu' | 'memory' | 'power' | 'diskWrite' | 'diskRead'; limit?: number }): Promise<ProcessRow[]>
+  processDetail(pid: number): Promise<ProcessDetail | null>
   energy(opts?: { limit?: number }): Promise<EnergySnapshot>
   disks(): Promise<DiskRow[]>
   cpu(): Promise<CpuSnapshot>
@@ -133,7 +137,8 @@ interface SystemInfoService {
 | GET | `/systeminfo/dashboard.css` | 样式 |
 | GET | `/systeminfo/dashboard.js` | 前端脚本 |
 | GET | `/systeminfo/api/snapshot?processLimit=20&processSort=cpu` | `SystemSnapshot` |
-| GET | `/systeminfo/api/processes?sort=cpu\|memory\|power&limit=50` | `{ ok, generatedAt, sort, limit, total, rows: ProcessRow[] }` |
+| GET | `/systeminfo/api/processes?sort=cpu\|memory\|power\|diskWrite\|diskRead&limit=50` | `{ ok, generatedAt, sort, limit, total, rows: ProcessRow[] }` |
+| GET | `/systeminfo/api/process-detail?pid=123` | `{ ok, generatedAt, ...ProcessDetail }`；进程不存在 `404 process-not-found`，`pid` 非法 `400 invalid-pid` |
 | GET | `/systeminfo/api/energy?limit=20` | `{ ok, generatedAt, ...EnergySnapshot }` |
 | GET | `/systeminfo/api/disks` | `{ ok, generatedAt, disks: DiskRow[] }` |
 | GET | `/systeminfo/api/cpu` | `{ ok, generatedAt, ...CpuSnapshot }` |
@@ -238,11 +243,18 @@ interface ProcessRow {
   cpuPercent: number; memoryPercent: number; rssBytes: number; vsizeBytes: number | null
   powerImpact: number | null                 // macOS: top 的 POWER 列（0–100+ 的能耗影响值）；Windows: 按 CPU 占比估算（同时置 powerEstimated: true）
   threads: number | null; state: string | null; elapsed: string | null
+  diskReadBytes: number | null               // 进程累计读取磁盘字节数；macOS: proc_pid_rusage ri_diskio_bytesread（其他用户进程 EPERM → null）；Linux: /proc/[pid]/io read_bytes
+  diskWriteBytes: number | null              // 进程累计写入磁盘字节数；macOS: proc_pid_rusage ri_diskio_byteswritten（同上）；Linux: /proc/[pid]/io write_bytes
 }
 
 interface UserRow {
   name: string; terminal: string; loginTime: string | null
   idle: string | null; host: string | null
+}
+
+interface ProcessDetail extends ProcessRow {
+  uid: number; startedAt: string | null; cpuTime: number | null
+  cmdline: string; argv: string[]            // 完整启动命令（ps -ww args=，不做终端宽度截断）
 }
 
 interface DiskRow {
@@ -256,7 +268,9 @@ interface DiskRow {
 
 - `cpu`：`cpuPercent` 降序；
 - `memory`：`rssBytes` 降序；
-- `power`：`powerImpact` 降序（无该数据时退化为 `cpuPercent`）。
+- `power`：`powerImpact` 降序（无该数据时退化为 `cpuPercent`）；
+- `diskWrite`：`diskWriteBytes` 降序（无该数据时退化为 `cpuPercent`）；
+- `diskRead`：`diskReadBytes` 降序（无该数据时退化为 `cpuPercent`）。
 
 ## 7. macOS 数据源（本机验证过，host-metrics 可直接用；必须有超时/失败兜底）
 
@@ -268,6 +282,15 @@ interface DiskRow {
   `Alloc system memory`、`In use system memory`）；GPU 名称/核数/显示器：
   `system_profiler SPDisplaysDataType -json`（慢，缓存 60s）；
 - 进程：`ps -Ao pid,ppid,user,%cpu,%mem,rss,vsz,etime,state,comm`（快，缓存 ~1.5s）；
+- 每进程累计磁盘 I/O：`top` 在 macOS 上**没有**每进程磁盘列（`-stats` 不接受 diskreads/diskwrites），
+  `iotop` 需要 dtrace 权限，因此用 `libproc` 的 `proc_pid_rusage(pid, RUSAGE_INFO_V4, ...)`：
+  `ri_diskio_bytesread` / `ri_diskio_byteswritten` 即进程维度累计读写字节（无需 sudo，556/894 个 pid
+  可读，其余为系统/权限受限进程，保持 `null`，UI 显示 `—` 并在 tooltip 注明「该进程磁盘计数不可用，
+  通常是需要更高权限读取其他用户的进程」）。缺点是每次插件进程启动需 `clang` 编译一次探针
+  （约 1s，缓存到临时目录、进程内复用）；编译失败时降级为全 `null` 并在 `errors[]` 记录一次。
+  **权限实测**：`proc_pid_rusage` 对 current uid 的进程可读，对其他用户（root/system）返回 `EPERM`
+  （337/909 个 pid），因此按 CPU 排序时靠前的长期系统进程常显示 `—`；按 `diskWrite`/`diskRead`
+  排序时排在前面的是磁盘量大的用户进程，显示正常。
 - 能耗/功率：`pmset -g batt`；`ioreg -rn AppleSmartBattery` 的 `PowerTelemetryData`
   （`SystemPowerIn` mW、`SystemLoad` mW、`BatteryPower` mW、`SystemVoltageIn` mV）；
 - 每进程能耗：`top -l 2 -n 40 -o power -stats pid,command,power,cpu,mem,user[,th]`（两次采样才得到非零 POWER；

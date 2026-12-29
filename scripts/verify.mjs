@@ -50,6 +50,15 @@ async function getJson(path) {
   }
 }
 
+/** Like {@link getJson} but never throws on an HTTP error status. */
+async function probeJson(path) {
+  const response = await fetch(`${base}${path}`, { headers: { accept: 'application/json' } })
+  const text = await response.text()
+  let json = null
+  try { json = JSON.parse(text) } catch { /* non-JSON error body */ }
+  return { status: response.status, json }
+}
+
 function expect(condition, message) {
   if (condition) pass(message)
   else fail(message)
@@ -115,15 +124,39 @@ function checkSnapshot(snapshot) {
 
 async function checkSorting() {
   section('GET /systeminfo/api/processes?sort=...')
-  for (const [sort, field] of [['cpu', 'cpuPercent'], ['memory', 'rssBytes'], ['power', 'powerImpact']]) {
+  {
+    const list = await getJson('/systeminfo/api/processes?sort=cpu&limit=5')
+    const top = Array.isArray(list.rows) ? list.rows[0] : undefined
+    expect(top !== undefined, 'processes list has a top row for process-detail check')
+    if (top !== undefined) {
+      const detail = await probeJson(`/systeminfo/api/process-detail?pid=${top.pid}`)
+      expect(detail.status === 200 && detail.json?.ok === true, `process-detail for pid ${top.pid} returns 200 (got ${detail.status})`)
+      if (detail.json !== null) {
+        expect(detail.json.pid === top.pid, `process-detail echoes pid ${top.pid}`)
+        expect(typeof detail.json.cmdline === 'string' && detail.json.cmdline.length > 0, 'process-detail has a non-empty cmdline')
+        expect(typeof detail.json.name === 'string' && detail.json.name.length > 0, 'process-detail has a name')
+        expect(Number.isFinite(detail.json.cpuPercent), 'process-detail has numeric cpuPercent')
+        expect(typeof detail.json.startedAt === 'string' && !Number.isNaN(Date.parse(detail.json.startedAt)), 'process-detail has an ISO startedAt')
+      }
+      const missing = await probeJson('/systeminfo/api/process-detail?pid=999999')
+      expect(missing.status === 404, `process-detail for unknown pid returns 404 (got ${missing.status})`)
+      const bad = await probeJson('/systeminfo/api/process-detail?pid=abc')
+      expect(bad.status === 400, `process-detail for invalid pid returns 400 (got ${bad.status})`)
+    }
+  }
+  for (const [sort, field] of [['cpu', 'cpuPercent'], ['memory', 'rssBytes'], ['power', 'powerImpact'], ['diskWrite', 'diskWriteBytes'], ['diskRead', 'diskReadBytes']]) {
     const body = await getJson(`/systeminfo/api/processes?sort=${sort}&limit=10`)
     expect(body.ok === true && body.sort === sort, `sort=${sort} echoed`)
     expect(Array.isArray(body.rows) && body.rows.length > 0 && body.rows.length <= 10, `sort=${sort} returned ${body.rows?.length} rows`)
-    const values = body.rows.map(item => item[field] ?? (sort === 'power' ? item.cpuPercent : -1))
+    const fallbackField = sort === 'power' ? 'cpuPercent' : sort === 'diskWrite' || sort === 'diskRead' ? 'cpuPercent' : null
+    const values = body.rows.map(item => item[field] ?? (fallbackField === null ? -1 : item[fallbackField]))
     const descending = values.every((value, index) => index === 0 || values[index - 1] >= value)
     expect(descending, `sort=${sort} rows are descending by ${field}`)
     if (sort === 'power') {
       expect(body.rows.some(item => item.powerImpact !== null), 'power sort rows carry powerImpact (at least one non-null)')
+    }
+    if (sort === 'diskWrite' || sort === 'diskRead') {
+      expect(body.rows.every(item => item[field] === null || number(item[field])), `${sort} rows carry ${field} (number|null, contract field present)`)
     }
   }
 }

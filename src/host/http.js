@@ -25,6 +25,7 @@ import { readFile } from 'node:fs/promises'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { PROCESS_SORTS, normalizeSort } from './collectors.js'
 import { SERVICE_VERSION } from './service.js'
 import { errorMessage } from './util.js'
 
@@ -315,6 +316,15 @@ async function handleApi(endpoint, url, service, maxProcesses, res, head) {
       )
       return
     }
+    case 'process-detail': {
+      const pid = queryPid(url, 'pid')
+      const detail = typeof service.processDetail === 'function' ? await service.processDetail(pid) : null
+      if (detail === null || detail === undefined) {
+        throw new HttpRequestError(404, 'not-found', `process ${pid} was not found`)
+      }
+      writeJson(res, 200, { ok: true, generatedAt, ...detail }, { head })
+      return
+    }
     default:
       throw new HttpRequestError(404, 'not-found', `unknown API endpoint "${endpoint}"`)
   }
@@ -390,6 +400,29 @@ function errorPayload(code, message) {
 }
 
 /**
+ * Parse the required `pid` query parameter: a positive integer. A missing or
+ * malformed value is a 400 `invalid-query`.
+ *
+ * @param {URL} url parsed request URL.
+ * @param {string} name query parameter name.
+ * @returns {number}
+ */
+function queryPid(url, name) {
+  const raw = url.searchParams.get(name)
+  if (raw === null || raw === '') {
+    throw new HttpRequestError(400, 'invalid-query', `"${name}" is required`)
+  }
+  if (!/^\d+$/.test(raw)) {
+    throw new HttpRequestError(400, 'invalid-query', `"${name}" must be a positive integer`)
+  }
+  const value = Number(raw)
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new HttpRequestError(400, 'invalid-query', `"${name}" must be a positive integer`)
+  }
+  return value
+}
+
+/**
  * Parse an integer query parameter. Missing/blank means "use the default";
  * a non-integer or out-of-range value raises a 400.
  *
@@ -420,17 +453,21 @@ function queryInteger(url, name, fallback) {
  *
  * @param {URL} url request URL.
  * @param {string} name parameter name.
- * @param {'cpu' | 'memory' | 'power'} fallback default sort.
- * @returns {'cpu' | 'memory' | 'power'}
+ * @param {'cpu' | 'memory' | 'power' | 'diskWrite' | 'diskRead'} fallback default sort.
+ * @returns {'cpu' | 'memory' | 'power' | 'diskWrite' | 'diskRead'}
  */
 function querySort(url, name, fallback) {
   const raw = url.searchParams.get(name)
   if (raw === null || raw.trim() === '') return fallback
   const value = raw.trim()
-  if (value !== 'cpu' && value !== 'memory' && value !== 'power') {
-    throw new HttpRequestError(400, 'invalid-query', `query parameter "${name}" must be one of cpu, memory, power`)
+  if (!PROCESS_SORTS.includes(value)) {
+    throw new HttpRequestError(
+      400,
+      'invalid-query',
+      `query parameter "${name}" must be one of ${PROCESS_SORTS.join(', ')}`,
+    )
   }
-  return value
+  return normalizeSort(value)
 }
 
 /**

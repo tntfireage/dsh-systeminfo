@@ -4,7 +4,7 @@
 
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) plugin that turns
 the machine's vital signs into a live dashboard: overall / per-core CPU, memory, GPU,
-logged-in users, active processes, per-process energy and disk usage.
+logged-in users, active processes and per-process energy.
 
 Three ways to read it:
 
@@ -27,11 +27,10 @@ works offline.
 - **Users** — `who -u` sessions (terminal, login time, idle);
 - **Processes** — default sort by CPU, switchable to memory or energy; search, limit, usage bars;
 - **Energy ranking** — per-process energy impact (measured `top` POWER on macOS; CPU-share estimate on Windows, flagged in the UI);
-- **Disks** — per-volume used/total/free with 85%/95% warning colors;
 - **Host facts** — model, CPU model, cores, OS, Node version, boot time, uptime.
 
 The page follows the system light/dark preference (and `?theme=dark|light`), automatically
-matches the DSH theme when embedded, refreshes every 2 s (energy 5 s, disks 10 s), and pauses
+matches the DSH theme when embedded, refreshes every 2 s (energy 5 s), and pauses
 polling while the tab is hidden.
 
 ## Screenshots
@@ -92,7 +91,8 @@ cd <profile> && pnpm install
 Open the Web GUI URL with the path replaced by `/systeminfo/`, e.g.
 `http://127.0.0.1:63405/systeminfo/`, or open the 系统信息 overlay from the sidebar footer.
 Keyboard/mouse: `R` refreshes, the theme button toggles dark/light, the process panel supports
-search / sort / limit.
+search / sort / limit. Clicking a process row opens a detail dialog (name, full command line and
+arguments, current CPU, memory, disk I/O, start time, …) with a one-click copy of that process.
 
 ### Configuration
 
@@ -144,7 +144,8 @@ lives in [`examples/consumer-plugin/`](examples/consumer-plugin/).
 | GET | `/systeminfo/` | dashboard page |
 | GET | `/systeminfo/api/health` | health check + plugin version |
 | GET | `/systeminfo/api/snapshot?processLimit=20&processSort=cpu` | full snapshot |
-| GET | `/systeminfo/api/processes?sort=cpu\|memory\|power&limit=50` | process rows |
+| GET | `/systeminfo/api/processes?sort=cpu\|memory\|power\|diskWrite\|diskRead&limit=50` | process rows |
+| GET | `/systeminfo/api/process-detail?pid=123` | one process in detail (full command line); 404 when gone |
 | GET | `/systeminfo/api/energy?limit=20` | system power + process energy |
 | GET | `/systeminfo/api/disks` | disk volumes |
 | GET | `/systeminfo/api/cpu` `/memory` `/gpu` `/users` | single metrics |

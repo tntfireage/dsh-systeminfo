@@ -599,7 +599,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dsh-sysinfo-heading-text' },
             h('h2', { className: 'dsh-sysinfo-title' }, LABEL),
             h('p', { className: 'dsh-sysinfo-subtitle' },
-              'CPU、内存、GPU、进程、能耗与磁盘的实时概览'))),
+              'CPU、内存、GPU、进程与能耗的实时概览'))),
         h('div', { className: 'dsh-sysinfo-actions' },
           h('button', {
             type: 'button',

@@ -89,6 +89,8 @@ export function validateProcessRow(row, label, errors) {
   if (!isByte(row.rssBytes)) errors.push(`${label}.rssBytes: expected non-negative safe integer`)
   if (!isNullableByte(row.vsizeBytes)) errors.push(`${label}.vsizeBytes: expected safe integer|null`)
   if (!(row.powerImpact === null || isNumber(row.powerImpact))) errors.push(`${label}.powerImpact: expected number|null`)
+  if (!isNullableByte(row.diskReadBytes)) errors.push(`${label}.diskReadBytes: expected safe integer|null`)
+  if (!isNullableByte(row.diskWriteBytes)) errors.push(`${label}.diskWriteBytes: expected safe integer|null`)
   if (!(row.threads === null || (isNumber(row.threads) && Number.isInteger(row.threads) && row.threads >= 0))) {
     errors.push(`${label}.threads: expected integer|null`)
   }
@@ -392,6 +394,8 @@ export function fixtureProcesses(count, withPower = true) {
       threads: 4 + index,
       state: 'S',
       elapsed: '01:02:03',
+      diskReadBytes: (index + 1) * 64 * 1024 * 1024,
+      diskWriteBytes: (count - index) * 32 * 1024 * 1024,
     })
   }
   return rows
@@ -592,6 +596,12 @@ export function sortFixtureRows(rows, sort) {
   else if (sort === 'power') {
     const ranked = copy.filter((row) => row.powerImpact !== null)
     if (ranked.length > 0) return ranked.sort((left, right) => right.powerImpact - left.powerImpact)
+    copy.sort((left, right) => right.cpuPercent - left.cpuPercent)
+  } else if (sort === 'diskWrite' || sort === 'diskRead') {
+    const field = sort === 'diskWrite' ? 'diskWriteBytes' : 'diskReadBytes'
+    if (copy.some((row) => typeof row[field] === 'number')) {
+      return copy.sort((left, right) => (right[field] ?? 0) - (left[field] ?? 0) || right.cpuPercent - left.cpuPercent)
+    }
     copy.sort((left, right) => right.cpuPercent - left.cpuPercent)
   } else copy.sort((left, right) => right.cpuPercent - left.cpuPercent)
   return copy

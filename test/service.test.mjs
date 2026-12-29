@@ -49,7 +49,7 @@ test('service version is 1 and the defaults match the contract table', () => {
   assert.equal(SERVICE_DEFAULTS.sampleMs, 1000)
   assert.equal(SERVICE_DEFAULTS.energySampleMs, 5000)
   assert.equal(SERVICE_DEFAULTS.maxProcesses, 200)
-  assert.deepEqual([...PROCESS_SORTS], ['cpu', 'memory', 'power'])
+  assert.deepEqual([...PROCESS_SORTS], ['cpu', 'memory', 'power', 'diskWrite', 'diskRead'])
 })
 
 test('normalizeServiceOptions clamps and falls back', () => {
@@ -234,6 +234,23 @@ test('processes() honours cpu / memory / power ranking and limits', async () => 
 
   const limited = await service.processes({ sort: 'cpu', limit: 1000 })
   assert.ok(limited.length <= 50, 'limit is clamped by maxProcesses')
+})
+
+test('processes() honours diskWrite / diskRead ranking and exposes cumulative byte fields', async () => {
+  for (const [sort, field] of [['diskWrite', 'diskWriteBytes'], ['diskRead', 'diskReadBytes']]) {
+    const rows = await service.processes({ sort, limit: 10 })
+    assert.ok(rows.length > 0, `sort=${sort} returns rows`)
+    for (const row of rows) {
+      assert.ok(row[field] === null || row[field] === undefined || (Number.isInteger(row[field]) && row[field] >= 0), `${sort}: ${field} is a non-negative integer or null`)
+    }
+    const withData = rows.filter((row) => typeof row[field] === 'number')
+    if (withData.length > 0) {
+      assert.ok(isDescending(rows, field), `sort=${sort} is ${field}-descending`)
+    } else {
+      // Documented fallback: no per-process disk I/O data on this platform/sample.
+      assert.ok(isDescending(rows, 'cpuPercent'), `sort=${sort} degrades to cpu ordering without ${field}`)
+    }
+  }
 })
 
 test('single-source methods return §6-shaped values', async () => {

@@ -324,6 +324,12 @@ export function createGenericCollectors(options = {}) {
       return { rows: [], summary: null }
     },
 
+    /** No portable per-process cumulative I/O counters here; rows stay `null`. */
+    async collectProcDiskIo(errors) {
+      void errors
+      return { rows: [] }
+    },
+
     /** @param {Array<Record<string, string>>} errors */
     async collectBattery(errors) {
       void errors

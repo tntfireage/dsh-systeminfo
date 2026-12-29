@@ -3,7 +3,7 @@
 <img src="assets/icon-180.png" width="72" height="72" alt="dsh-systeminfo icon" align="right" />
 
 一个 DeepSeek Harness（DSH）插件：把当前机器的关键系统信息做成**实时仪表盘**——
-整体 / 每核 CPU、内存、GPU、登录用户、活跃进程、按进程能耗、磁盘占用。
+整体 / 每核 CPU、内存、GPU、登录用户、活跃进程、按进程能耗。
 
 提供三种访问方式：
 
@@ -26,11 +26,10 @@
 - **进程操作**：表格最后一列「操作」提供 **STOP** 按钮——4 秒内点两次确认后由 Host 结束该进程
   （先 `SIGTERM`，2 秒未退出再 `SIGKILL`），右下角给出成功/失败提示；PID 1、DSH 宿主自身及其祖先受保护；
 - **能耗排行**：按进程的能耗影响排序（macOS 为 `top` POWER 实测值；Windows 为 CPU 占比估算值，界面会标注「估值」）；
-- **磁盘**：各卷已用/总量/可用、占用条、85%/95% 告警配色；
 - **主机信息**：机型、CPU 型号、核心数、系统版本、Node 版本、启动时间、运行时长。
 
 仪表盘默认跟随系统深浅色，也支持 `?theme=dark|light`；GUI 内嵌时按 DSH 主题自动切换。
-数据每 2 秒刷新（能耗 5 秒、磁盘 10 秒），页面隐藏时自动暂停轮询。
+数据每 2 秒刷新（能耗 5 秒），页面隐藏时自动暂停轮询。
 
 ## 截图
 
@@ -97,7 +96,7 @@ http://127.0.0.1:63405/systeminfo/
 ```
 
 也可以点击左侧栏底部的「系统信息」打开 GUI 弹层查看。页面是公开路由（Security 一节说明），无需登录 Cookie。
-快捷操作：`R` 立即刷新、主题按钮切换深浅色、进程区可搜索 / 切换排序 / 调整条数。
+快捷操作：`R` 立即刷新、主题按钮切换深浅色、进程区可搜索 / 切换排序 / 调整条数；点击任意进程行弹出详情窗口（进程名、完整启动命令与参数、当前 CPU、内存、磁盘读写、启动时间等），窗口内可一键复制该进程的详情。
 
 ### 配置
 
@@ -154,7 +153,8 @@ ctx.systemInfo.users()                                   // Promise<UserRow[]>
 | GET | `/systeminfo/` | 仪表盘页面 |
 | GET | `/systeminfo/api/health` | 健康检查 + 插件版本 |
 | GET | `/systeminfo/api/snapshot?processLimit=20&processSort=cpu` | 完整快照 |
-| GET | `/systeminfo/api/processes?sort=cpu\|memory\|power&limit=50` | 进程列表 |
+| GET | `/systeminfo/api/processes?sort=cpu\|memory\|power\|diskWrite\|diskRead&limit=50` | 进程列表 |
+| GET | `/systeminfo/api/process-detail?pid=123` | 单个进程详情（含完整命令行）；不存在 404 |
 | GET | `/systeminfo/api/energy?limit=20` | 系统功率 + 进程能耗 |
 | GET | `/systeminfo/api/disks` | 磁盘卷 |
 | GET | `/systeminfo/api/cpu` `/memory` `/gpu` `/users` | 单项指标 |

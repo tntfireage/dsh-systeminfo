@@ -1499,7 +1499,7 @@ html:not(.is-ready) .stats {
 
 .proc-table {
   width: 100%;
-  min-width: 740px;
+  min-width: 900px;
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -1544,13 +1544,15 @@ html:not(.is-ready) .stats {
   background: var(--surface-2);
 }
 
-.col-name { width: 29%; }
+.col-name { width: 24%; }
 .col-pid { width: 7%; }
 .col-user { width: 10%; }
-.col-cpu { width: 16%; }
-.col-mem { width: 16%; }
-.col-power { width: 13%; }
-.col-actions { width: 9%; }
+.col-cpu { width: 13%; }
+.col-mem { width: 13%; }
+.col-power { width: 9%; }
+.col-disk-write { width: 11%; }
+.col-disk-read { width: 11%; }
+.col-actions { width: 8%; }
 
 .proc-name {
   display: block;
@@ -1621,6 +1623,15 @@ html:not(.is-ready) .stats {
   color: var(--amber);
 }
 
+.proc-io {
+  text-align: right;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* ------------------- 17. 进程操作列（STOP 结束进程） ------------------- */
 .proc-actions {
   padding-left: 4px;
@@ -1670,6 +1681,169 @@ html:not(.is-ready) .stats {
 .stop-btn[disabled] {
   cursor: progress;
   opacity: 0.55;
+}
+
+/* ------------------- 18. 进程详情弹窗（点击进程行打开） ------------------- */
+.proc-table tbody tr.proc-row {
+  cursor: pointer;
+}
+
+.proc-table tbody tr.proc-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.proc-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-height: min(78vh, 720px);
+  padding: 0;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+}
+
+.proc-dialog::backdrop {
+  background: rgba(2, 6, 14, 0.62);
+  backdrop-filter: blur(2px);
+}
+
+.proc-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.proc-dialog-heading {
+  min-width: 0;
+}
+
+.proc-dialog-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.proc-dialog-sub {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+}
+
+.proc-dialog-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.proc-dialog-close svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.proc-dialog-close:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.proc-dialog-body {
+  overflow-y: auto;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.proc-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.proc-detail-item {
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.proc-detail-item.is-wide {
+  grid-column: 1 / -1;
+}
+
+.proc-detail-item dt {
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.proc-detail-item dd {
+  margin: 3px 0 0;
+  color: var(--text);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.proc-detail-cmd {
+  display: block;
+  max-height: 150px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+  user-select: all;
+}
+
+.proc-dialog-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.proc-dialog-copy.is-copied {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.proc-dialog-copy svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
 }
 
 /* 轻量操作反馈：右下角浮层，不遮挡数据 */
@@ -1800,133 +1974,6 @@ html:not(.is-ready) .stats {
   font-family: var(--font-mono);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
-}
-
-/* ------------------------------ 17. 磁盘 ------------------------------ */
-.disks {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 12px;
-}
-
-.disk {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-}
-
-.disk-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
-.disk-mount {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  font-weight: 550;
-  color: var(--text);
-}
-
-.disk-tag {
-  flex: 0 0 auto;
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.disk-bar {
-  height: 8px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--track);
-}
-
-.disk-bar i {
-  display: block;
-  width: 0%;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--teal);
-  transition: width 0.55s cubic-bezier(0.33, 1, 0.68, 1), background 0.3s ease;
-}
-
-.disk.is-warn {
-  border-color: rgba(242, 178, 60, 0.34);
-}
-
-.disk.is-warn .disk-bar i {
-  background: var(--amber);
-}
-
-.disk.is-critical {
-  border-color: rgba(255, 107, 107, 0.34);
-}
-
-.disk.is-critical .disk-bar i {
-  background: var(--red);
-}
-
-.disk-line {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  color: var(--text-2);
-  font-size: 11.5px;
-}
-
-.disk-line b {
-  color: var(--text);
-  font-weight: 550;
-  font-variant-numeric: tabular-nums;
-}
-
-.disk-pct {
-  flex: 0 0 auto;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.disk.is-warn .disk-pct {
-  color: var(--amber);
-}
-
-.disk.is-critical .disk-pct {
-  color: var(--red);
-}
-
-.disk-sub {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  color: var(--text-3);
-  font-size: 10.5px;
-}
-
-.disk-sub span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ------------------------------ 18. 页脚 ------------------------------ */

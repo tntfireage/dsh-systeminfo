@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="color-scheme" content="dark light" />
 <meta name="theme-color" content="#080b11" id="themeColorMeta" />
-<meta name="description" content="dsh-systeminfo 实时系统仪表盘：CPU 每核占用、内存、GPU、能耗、进程与磁盘。" />
+<meta name="description" content="dsh-systeminfo 实时系统仪表盘：CPU 每核占用、内存、GPU、能耗与进程。" />
 <title>系统信息 · dsh-systeminfo</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e1420'/%3E%3Cpath d='M5 16h4.5l2.2-6.5 4.1 13 3.2-8.5 2 4h6' fill='none' stroke='%232dd4bf' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="dashboard.css" />
@@ -304,6 +304,8 @@
             <button class="tab is-active" type="button" role="tab" id="tab-cpu" aria-selected="true" aria-controls="procTableWrap" tabindex="0" data-sort="cpu">按 CPU</button>
             <button class="tab" type="button" role="tab" id="tab-memory" aria-selected="false" aria-controls="procTableWrap" tabindex="-1" data-sort="memory">按内存</button>
             <button class="tab" type="button" role="tab" id="tab-power" aria-selected="false" aria-controls="procTableWrap" tabindex="-1" data-sort="power">按能耗</button>
+            <button class="tab" type="button" role="tab" id="tab-diskWrite" aria-selected="false" aria-controls="procTableWrap" tabindex="-1" data-sort="diskWrite" title="按进程累计写入磁盘字节数排序">按磁盘写入</button>
+            <button class="tab" type="button" role="tab" id="tab-diskRead" aria-selected="false" aria-controls="procTableWrap" tabindex="-1" data-sort="diskRead" title="按进程累计读取磁盘字节数排序">按磁盘读取</button>
           </div>
           <label class="control" for="procLimit">
             <span class="control-label">显示</span>
@@ -334,6 +336,8 @@
               <th scope="col" class="col-cpu">CPU</th>
               <th scope="col" class="col-mem">内存 (RSS)</th>
               <th scope="col" class="col-power" title="能耗影响值（来自宿主 top 的 POWER 列，0–100+）">能耗</th>
+              <th scope="col" class="col-disk-write" title="进程累计写入磁盘的字节数（自进程启动以来）">磁盘写入</th>
+              <th scope="col" class="col-disk-read" title="进程累计读取磁盘的字节数（自进程启动以来）">磁盘读取</th>
               <th scope="col" class="col-actions">操作</th>
             </tr>
           </thead>
@@ -388,20 +392,38 @@
       <p class="empty-hint" id="energyEmpty" hidden>暂无进程级能耗数据</p>
     </section>
 
-    <!-- ------------------------------ 磁盘 ------------------------------ -->
-    <section class="panel" id="disksPanel" aria-labelledby="disksTitle">
-      <header class="panel-head">
-        <div class="panel-heading">
-          <h2 class="panel-title" id="disksTitle">磁盘</h2>
-          <span class="muted" id="diskCount">—</span>
-        </div>
-      </header>
-      <div class="disks" id="disksGrid"></div>
-      <p class="empty-hint" id="disksEmpty" hidden>没有检测到磁盘卷</p>
-    </section>
-
     <p class="sr-only" id="srStatus" role="status" aria-live="polite"></p>
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- 进程详情弹窗：点击进程行打开 -->
+  <dialog class="proc-dialog" id="procDialog" aria-labelledby="procDialogTitle">
+    <div class="proc-dialog-head">
+      <div class="proc-dialog-heading">
+        <h3 class="proc-dialog-title" id="procDialogTitle">进程详情</h3>
+        <span class="proc-dialog-sub" id="procDialogSub">—</span>
+      </div>
+      <button class="proc-dialog-close" id="procDialogClose" type="button" title="关闭（Esc）" aria-label="关闭进程详情">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+    </div>
+    <div class="proc-dialog-body">
+      <dl class="proc-detail-grid">
+        <div class="proc-detail-item is-wide"><dt>启动命令 / 参数</dt><dd><code class="proc-detail-cmd" id="procDialogCmd">—</code></dd></div>
+      </dl>
+      <dl class="proc-detail-grid" id="procDialogFacts"></dl>
+    </div>
+    <div class="proc-dialog-foot">
+      <button class="btn proc-dialog-copy" id="procDialogCopy" type="button" title="复制该进程的详细信息（制表符分隔）">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="9" y="9" width="11" height="11" rx="2" />
+          <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+        </svg>
+        <span>复制</span>
+      </button>
+      <button class="btn proc-dialog-close-btn" id="procDialogDismiss" type="button">关闭</button>
+    </div>
+  </dialog>
+
     <noscript><p class="empty-hint">本仪表盘需要启用 JavaScript 才能显示实时数据。</p></noscript>
   </main>
 

@@ -411,3 +411,18 @@ test('real HTTP server serves page/assets/API and enforces the method gate', asy
   // The server is still healthy after the hostile requests.
   assert.equal((await fetch(`${base}/api/health`)).status, 200)
 })
+test('process detail dialog is served with the dashboard assets', async () => {
+  const { handler } = buildHandler()
+  const html = await dispatch(handler, { url: '/systeminfo/' })
+  assert.equal(html.status, 200)
+  assert.match(html.body, /id="procDialog"/u, 'dashboard exposes the process detail dialog')
+  assert.match(html.body, /id="procDialogCopy"/u, 'dialog exposes its own copy button')
+  assert.doesNotMatch(html.body, /id="procCopy"/u, 'the list-level copy button is gone')
+  assert.doesNotMatch(html.body, /openBrowser|在浏览器打开/u, 'browser-open buttons stay removed')
+
+  const js = await dispatch(handler, { url: '/systeminfo/dashboard.js' })
+  assert.equal(js.status, 200)
+  assert.ok(js.body.includes('handleCopyProcessDetail'), 'dashboard.js wires the dialog copy handler')
+  assert.ok(js.body.includes('processDetailCopyText'), 'dashboard.js builds detail copy text')
+  assert.ok(!js.body.includes('handleCopyProcesses'), 'list-level copy handler is gone')
+})
