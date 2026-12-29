@@ -71,6 +71,20 @@ test('parseProcessList parses ps rows, including comm paths containing spaces', 
   })
 })
 
+test('parseProcessList keeps Linux kernel-thread comm names intact', () => {
+  const text = [
+    '  100     1 root              0.2  0.0   5012   9900 00:05:23 S    [kworker/0:1H]',
+    '  101     1 root              0.0  0.0   1000   2000 00:05:23 S    [ksoftirqd/0]',
+  ].join('\n')
+  const { rows, running, sleeping } = parseProcessList(text)
+  assert.equal(rows.length, 2)
+  assert.equal(rows[0].command, '[kworker/0:1H]')
+  assert.equal(rows[0].name, 'kworker/0:1H')
+  assert.equal(rows[1].name, 'ksoftirqd/0')
+  assert.equal(running, 0)
+  assert.equal(sleeping, 2)
+})
+
 test('parseProcessList ignores garbage lines and empty output', () => {
   assert.deepEqual(parseProcessList(''), { rows: [], running: 0, sleeping: 0 })
   const { rows } = parseProcessList('not a ps row\n\n  also not one\n')

@@ -1,0 +1,57 @@
+name: Linux CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux collectors
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Show environment
+        run: |
+          uname -a
+          node --version
+          cat /proc/version
+
+      - name: Unit and contract tests
+        run: node scripts/test.mjs --test-reporter=tap
+
+      - name: Build shipped lib
+        run: node scripts/build.mjs
+
+      - name: Linux collector live smoke
+        run: |
+          node --input-type=module -e "
+            import { createCollectors } from './src/host/collectors.js';
+            const c = createCollectors();
+            const { value, errors } = await c.snapshot({ processLimit: 5, processSort: 'diskWrite' });
+            if (!value || value.host?.platform !== 'linux') throw new Error('expected linux snapshot');
+            if (!Array.isArray(value.processes)) throw new Error('processes missing');
+            for (const row of value.processes) {
+              if (row.diskWriteBytes !== null && typeof row.diskWriteBytes !== 'number') {
+                throw new Error('diskWriteBytes must be number|null');
+              }
+            }
+            console.log('snapshot ok; processes:', value.processes.length, 'errors:', errors.length);
+            c.dispose();
+          "

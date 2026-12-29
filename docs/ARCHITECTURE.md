@@ -311,8 +311,9 @@ interface DiskRow {
 `maxBuffer` 足够。不要用 `sudo`。采集失败必须进入 `snapshot.errors[]`（不能静默吞掉），
 并且失败结果不得按成功缓存整个 TTL。
 
-Linux 兜底：`/proc/stat`、`/proc/meminfo`、`/proc/[pid]/stat`、`ps`、`nvidia-smi`（可选）、
-`/sys/class/powercap/**/energy_uj`（可选）、`df -k -P`、`who`。拿不到的字段置 `null`。
+Linux 兜底：`/proc/stat`、`/proc/meminfo`、`/proc/pressure/memory`（PSI，可选）、`/proc/[pid]/io`（进程磁盘 IO，只可读同 uid 进程）、
+`ps`、`/sys/class/thermal`（CPU 温度）、`/sys/class/power_supply`（电池/市电）、`nvidia-smi`（可选）、
+`df -k -P`、`who`。拿不到的字段置 `null`。
 
 Windows（`src/host/platform/windows.js`）：没有 procfs / `ps` / `top`，因此分两类来源：
 
